@@ -1,4 +1,4 @@
-import { createState, step, legalPlacements, place, undo, startRun, runToEnd, stateHash, resetRun, hint, routeOf, levelList, explain, tourStops, reaction, LEVEL_1, LEVEL_LIST } from '../src/engine.js';
+import { createState, step, legalPlacements, place, undo, startRun, runToEnd, stateHash, resetRun, hint, routeOf, levelList, explain, tourStops, reaction, LEVEL_1, LEVEL_LIST, PART_TYPES } from '../src/engine.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -63,8 +63,8 @@ try {
 
   // --- Milestone 2 + teaching pass: four houses (the teaching house first; createState defaults to the cottage) ---
   const list = levelList();
-  assert.equal(list.length, 4, 'four houses');
-  assert.deepEqual(list.map((l) => l.id), ['littlehouse', 'cottage', 'tallhouse', 'bighouse']);
+  assert.equal(list.length, 6, 'six houses (Milestone 3)');
+  assert.deepEqual(list.map((l) => l.id), ['littlehouse', 'cottage', 'tallhouse', 'bighouse', 'crookedhouse', 'towerhouse']);
   assert.equal(createState(1).levelId, 'cottage', 'default level is still the cottage');
   assert.ok(list[3].budget < list[1].budget && list[3].budget < list[2].budget, 'the big house has the tightest budget of the M2 houses');
   assert.equal(createState(1, 2).levelId, 'tallhouse'); assert.equal(createState(1, 'bighouse').levelId, 'bighouse'); assert.equal(createState(1, LEVEL_LIST[3]).levelId, 'bighouse');
@@ -149,5 +149,107 @@ try {
   assert.equal(reaction(createState(1, 1), { type: 'ball', x: 4, y: 1 }).bubble, 'dog');
   assert.equal(reaction(createState(1, 1), { type: 'dot', x: 6, y: 1 }), null, 'the cat cannot see past the closed door');
   assert.equal(reaction(createState(1, 3), { type: 'mouse', x: 4, y: 0 }).bubble, 'catMouse');
+  // --- Milestone 3: the door wedge, houses 5 and 6, par ---
+  assert.equal(PART_TYPES[PART_TYPES.length - 1], 'wedge', 'wedge is a new part type, added last');
+  for (let li = 0; li < 4; li++) assert.ok(!legalPlacements(createState(1, li)).some((p) => p.type === 'wedge'), 'no wedge in the four older houses');
+  const H5 = 4, H6 = 5;
+  const run5 = (ps) => runToEnd(mk(H5, ps.map(([t, x]) => ({ type: t, x, y: 1 }))));
+  const run6 = (ps) => runToEnd(mk(H6, ps.map(([t, x]) => ({ type: t, x, y: 1 }))));
+  // placement: only beside a door (open or closed), never on a bed, the jar or the kids' bed
+  const w5 = legalPlacements(createState(1, H5)).filter((p) => p.type === 'wedge').map((p) => p.x).sort((a, b) => a - b);
+  assert.deepEqual(w5, [2, 6, 8], 'crooked house wedge spots: beside the kids door, the hall door, the nursery door');
+  assert.equal(place(createState(1, H5), { type: 'wedge', x: 4, y: 1 }).parts.length, 0, 'no wedge away from a door');
+  assert.equal(place(createState(1, H5), { type: 'wedge', x: 7, y: 1 }).parts.length, 0, 'no wedge on the dog bed');
+  assert.equal(place(createState(1, H5), { type: 'wedge', x: 6, y: 1 }).parts[0].door, 'hallDoor', 'the wedge belongs to its door');
+  // rule 1: a rolling item entering a wedge cell stops there quietly
+  const soft = run5([['dot', 3], ['rampR', 5], ['wedge', 6]]);
+  assert.equal(soft.result, 'win', 'wedge by the hall door stops the cookie beside the dog');
+  const ws = soft.state.events.find((e) => e.type === 'wedgeStop');
+  assert.ok(ws && ws.who === 'cookie' && ws.x === 6 && ws.noise === 0, 'wedgeStop: cookie, cell 6, no noise');
+  assert.ok(!soft.state.events.some((e) => e.type === 'thud'), 'no thud with the wedge');
+  assert.ok(routeOf(soft.state).endsWith(' wedge'), 'route tag names the wedge');
+  const loud = run5([['dot', 3], ['rampR', 5]]);
+  assert.ok(loud.state.events.some((e) => e.type === 'thud' && e.who === 'cookie') && loud.state.events.some((e) => e.type === 'cry'), 'without the wedge the cookie thuds and the baby cries');
+  // rule 2: a wedged closed door stays shut: the grown-up and the dog rattle it once, a string rattles it
+  const lock5 = run5([['dot', 3], ['rampR', 5], ['wedge', 2]]);
+  assert.notEqual(lock5.result, 'win', 'interference: a wedge on the kids door locks everyone out');
+  assert.ok(!lock5.state.doors.find((d) => d.id === 'kidsDoor').open, 'the wedged kids door never opened');
+  assert.ok(!lock5.state.events.some((e) => e.type === 'creak' || e.type === 'doorOpen'), 'nobody opened it');
+  // a rattle that tips the meter is named (test-only copy with one more face of budget)
+  let rb = createState(1, Object.assign({}, LEVEL_LIST[H5], { id: 'crookedtest6', budget: 6, noise: undefined }));
+  for (const p of [{ type: 'dot', x: 3, y: 1 }, { type: 'rampR', x: 5, y: 1 }, { type: 'wedge', x: 2, y: 1 }]) rb = place(rb, p);
+  const rr6 = runToEnd(rb);
+  const ex5 = explain(rr6.state);
+  assert.equal(ex5.result, 'woke'); assert.equal(ex5.reason, 'wedgeRattle'); assert.equal(ex5.bubble, 'wedge'); assert.equal(rr6.failedEvent.type, 'rattle');
+  const lock6 = run6([['dot', 8], ['rampL', 7], ['string', 6], ['wedge', 5]]);
+  assert.equal(lock6.result, 'stuck', 'interference: a wedge on the kitchen door beats the string');
+  assert.ok(lock6.state.events.some((e) => e.type === 'rattle' && e.who === 'string') && !lock6.state.events.some((e) => e.type === 'stringPull'), 'the string rattles instead of opening the door');
+  const ex6 = explain(lock6.state);
+  assert.equal(ex6.reason, 'doorWedged'); assert.equal(ex6.bubble, 'wedge'); assert.equal(ex6.event.who, 'kitchenDoor');
+  // a dog that meets a wedged door waits there and never noses it open
+  // (a test-only copy of the crooked house with a huge budget, so the run lasts until the dog arrives)
+  const roomy = Object.assign({}, LEVEL_LIST[H5], { id: 'crookedtest', budget: 99, noise: undefined });
+  let dl = createState(1, roomy);
+  for (const p of [{ type: 'dot', x: 3, y: 1 }, { type: 'rampR', x: 5, y: 1 }, { type: 'wedge', x: 2, y: 1 }]) dl = place(dl, p);
+  const dogLock = runToEnd(dl);
+  assert.equal(dogLock.result, 'stuck', 'the dog waits at the wedged door');
+  assert.ok(dogLock.state.events.some((e) => e.type === 'rattle' && e.who === 'dog') && !dogLock.state.events.some((e) => e.type === 'creak'), 'the dog rattles once and never creaks a wedged door');
+  assert.equal(dogLock.state.creatures.find((c) => c.id === 'dog').carrying, 'cookie');
+  const rat = dogLock.state.events.filter((e) => e.type === 'rattle');
+  assert.ok(rat.length >= 1 && rat.every((e) => e.noise === 1), 'rattle has noise 1');
+  for (const who of new Set(rat.map((e) => e.who))) assert.equal(rat.filter((e) => e.who === who).length, 1, who + ' rattles once');
+  const exd = explain(dogLock.state); assert.equal(exd.reason, 'doorWedged'); assert.equal(exd.bubble, 'wedge'); assert.equal(exd.event.who, 'kidsDoor');
+  // explain: the wedge stopped the cookie where nobody fetches it; the wedge stopped the toy mouse meant for the jar
+  const short6 = explain(run6([['dot', 8], ['rampL', 7], ['string', 6], ['rampL', 4], ['wedge', 1]]).state);
+  assert.equal(short6.reason, 'wedgeStopped'); assert.equal(short6.bubble, 'wedge'); assert.deepEqual(short6.spot, { x: 1, y: 1 });
+  const mouse6 = explain(run6([['rampL', 11], ['mouse', 11], ['wedge', 10]]).state);
+  assert.equal(mouse6.reason, 'wedgeStopped', 'the wedge stopped the mouse before the jar'); assert.equal(mouse6.bubble, 'wedge');
+  // a wedge by the open nursery door keeps a fast cookie out of the crib
+  const crib = run6([['dot', 8], ['rampL', 7], ['string', 6], ['rampL', 4]]);
+  assert.notEqual(crib.result, 'win', 'without the wedge the fast cookie rolls past the dog');
+  assert.equal(run6([['dot', 8], ['rampL', 7], ['string', 6], ['rampL', 4], ['wedge', 2]]).result, 'win', 'the wedge holds it by the dog');
+  // houses 5 and 6: listed solutions win, distinct routes, a wedge route, empty fails, hints, determinism
+  for (const li of [H5, H6]) {
+    const L = LEVEL_LIST[li];
+    const tags = new Set(); let atPar = false;
+    for (const sol of L.solutions) {
+      const r = runToEnd(mk(li, sol));
+      assert.equal(r.result, 'win', L.id + ' listed solution wins: ' + JSON.stringify(sol)); assert.ok(r.noise <= L.budget);
+      tags.add(routeOf(r.state));
+      if (sol.length === L.par) atPar = true;
+      const h = stateHash(r.state);
+      for (let i = 0; i < 100; i++) assert.equal(stateHash(runToEnd(mk(li, sol)).state), h, L.id + ' deterministic');
+    }
+    assert.ok(tags.size >= 2, L.id + ' distinct routes: ' + [...tags].join(' | '));
+    assert.ok([...tags].some((t) => t.indexOf('wedge') >= 0), L.id + ' has a wedge route');
+    assert.ok(atPar, L.id + ' has a listed solution with exactly par pieces');
+    assert.notEqual(runToEnd(createState(1, li)).result, 'win', L.id + ' empty house fails');
+    const h0 = hint(createState(1, li));
+    assert.ok(h0 && place(createState(1, li), h0) !== createState(1, li), L.id + ' hint is a legal placement');
+    assert.ok(tourStops(createState(1, li)).some((t) => t.bubble === 'wedge'), L.id + ' tour shows the wedge habit');
+  }
+  // par: stored in level data, equal to the solver's minimum (no smaller winning set exists)
+  assert.deepEqual(list.map((l) => l.par), [1, 2, 3, 3, 3, 3], 'par per house');
+  assert.equal(run5([['dot', 2], ['rampR', 5]]).result === 'win', false, 'the crooked house needs its wedge');
+  for (const li of [0, 1, H5, H6]) { // exhaustive check below par for the smaller houses
+    const L = LEVEL_LIST[li], base = createState(1, li, { players: 1 }), cands = legalPlacements(base);
+    const below = (s, from, k) => { if (k === 0) return runToEnd(s).result === 'win'; for (let i = from; i < cands.length; i++) { const n = place(s, cands[i]); if (n !== s && below(n, i + 1, k - 1)) return true; } return false; };
+    for (let k = 0; k < L.par; k++) assert.ok(!below(base, 0, k), L.id + ' cannot be won with ' + k + ' pieces');
+  }
+  // ghost reaction and tour stop for the wedge
+  assert.deepEqual(reaction(createState(1, H5), { type: 'wedge', x: 6, y: 1 }), { bubble: 'wedge', who: 'hallDoor', x: 6, y: 1 });
+  assert.equal(reaction(createState(1, H6), { type: 'wedge', x: 2, y: 1 }).who, 'nurseryDoor');
+  assert.deepEqual(tourStops(createState(1, 1)).map((t) => t.bubble), ['cat', 'tip', 'dog', 'door', 'baby', 'meter'], 'older tours unchanged');
+  // random setups with wedges are deterministic
+  for (const li of [H5, H6]) {
+    let seed = 99 + li;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+    for (let k = 0; k < 30; k++) {
+      let st = createState(k, li);
+      for (let i = 0; i < 5; i++) { const lp = legalPlacements(st); if (!lp.length) break; st = place(st, lp[Math.floor(rnd() * lp.length)]); }
+      const h = stateHash(runToEnd(st).state);
+      for (let j = 0; j < 10; j++) assert.equal(stateHash(runToEnd(st).state), h, 'random setup deterministic');
+    }
+  }
   console.log('smoke test: PASS');
 } catch (e) { console.error('smoke test: FAIL', e.message); process.exit(1); }

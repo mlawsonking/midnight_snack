@@ -1,4 +1,4 @@
-// Canvas renderer (Milestone 2). Reads state only and never mutates it. Draws in a 960x540
+// Canvas renderer (Milestone 3). Reads state only and never mutates it. Draws in a 960x540
 // logical space scaled to the canvas (1920x1080 for the TV). The world (house) is drawn through a
 // gentle camera; motion is interpolated between ticks (alpha 0..1) with squash and stretch.
 // Nothing here feeds back into the rules.
@@ -12,7 +12,8 @@ const C = {
   ink: '#1d1a2a', skin: '#f1c9a5', skin2: '#e4b48e', pj: '#9a7fc8', cap: '#5fb8a8', panel: 'rgba(12,18,46,0.84)',
 };
 const ROOM_TINT = { attic: '#3a3862', landing: '#3b3d6c', parents: '#4a3c68', kitchen: '#53436a', hall: '#3f4170', kids: '#4c3f70', nursery: '#544269' };
-const ROOF = { littlehouse: '#4f6a3a', cottage: '#7a3448', tallhouse: '#2f4f7a', bighouse: '#5a3a7a' };
+const ROOF = { littlehouse: '#4f6a3a', cottage: '#7a3448', tallhouse: '#2f4f7a', bighouse: '#5a3a7a', crookedhouse: '#7a5a2a', towerhouse: '#2f6a66' };
+const PAR = '#8fe3ff'; // the second (fewest pieces) star
 
 const cx = (x) => x * CELL + CELL / 2;
 const fb = (y) => (y + 1) * FH - 10;
@@ -33,6 +34,20 @@ function star(ctx, x, y, r, fill) {
   ctx.beginPath();
   for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
   ctx.fillStyle = fill; ctx.fill();
+}
+function starSlot(ctx, x, y, r, col) { // an empty star outline: something still to earn
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
+  ctx.closePath(); ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, r * 0.12); ctx.lineJoin = 'round'; ctx.stroke();
+}
+// The wooden door wedge (d = 1: thick end to the right, towards a door on the right).
+function drawWedge(ctx, x, f, d, s) {
+  s = s || 1;
+  ctx.save(); ctx.translate(x, f); ctx.scale(d * s, s);
+  ctx.beginPath(); ctx.moveTo(-20, 0); ctx.lineTo(18, 0); ctx.lineTo(18, -20); ctx.closePath();
+  ctx.fillStyle = '#e0a050'; ctx.fill(); ctx.strokeStyle = '#7a4a24'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.moveTo(2, -4); ctx.lineTo(13, -4); ctx.lineTo(13, -11); ctx.closePath(); ctx.fill();
+  ctx.restore();
 }
 function line(ctx, pts, col, w) {
   ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
@@ -265,7 +280,10 @@ export function drawIcon(ctx, type, x, fy, s, t, extra) {
     ctx.fillStyle = C.lamp; ctx.beginPath(); ctx.moveTo(4 * d, -27); ctx.lineTo(22 * d, -17); ctx.lineTo(2 * d, -11); ctx.fill();
   } else if (type === 'ball') drawBall(ctx, 0, -15, 15, 0.3);
   else if (type === 'mouse') drawMouse(ctx, 0, 0, 1, 0, true);
-  else if (type === 'dot') {
+  else if (type === 'wedge') { // a wedge under a little door
+    rr(ctx, 10, -58, 22, 58, 3, '#c99260'); circle(ctx, 14, -28, 3, C.lamp);
+    drawWedge(ctx, -10, 0, 1, 1.15);
+  } else if (type === 'dot') {
     rr(ctx, -11, -18, 22, 18, 4, '#5a5e7a'); rr(ctx, -6, -38, 12, 22, 4, '#7b7f9e');
     circle(ctx, 0, -40, 7, C.red); glow(ctx, 0, -40, 20, 'rgba(255,77,90,0.9)', 0.6);
   } else if (type === 'string') {
@@ -501,6 +519,9 @@ function drawParts(ctx, s, L, t, showTokens) {
       drawIcon(ctx, 'dot', x + 24, f, 0.8, t);
       ell(ctx, x, f - 2, 10, 4, C.red); glow(ctx, x, f - 2, 28, 'rgba(255,60,80,0.9)', 0.55 + 0.3 * Math.sin(t / 150));
       ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(x + 24, f - 32); ctx.lineTo(x - 8, f - 3); ctx.lineTo(x + 8, f - 1); ctx.fillStyle = C.red; ctx.fill(); ctx.globalAlpha = 1;
+    } else if (p.type === 'wedge') { // pushed against its door's edge
+      const d = L.doors.find((dd) => dd.id === p.door), doorX = (d.x + 1) * CELL, side = p.x === d.x ? 1 : -1;
+      drawWedge(ctx, doorX - side * 26, f, side, 1.35);
     } else drawIcon(ctx, p.type, x, f, 1, t);
     if (showTokens) token(ctx, x - 28, f - 66, 10, p.player);
   }
@@ -635,6 +656,7 @@ function drawCursor(ctx, s, ui, t) {
   if (ui.sel === 'dot') { ell(ctx, x, f - 2, 10, 4, C.red); drawIcon(ctx, 'dot', x + 24, f, 0.8, t); }
   else if (ui.sel === 'ball') drawBall(ctx, x, f - 15, 13, 0);
   else if (ui.sel === 'mouse') drawMouse(ctx, x, f, 1, t, true);
+  else if (ui.sel === 'wedge') { const d = LEVELS[s.levelId].doors.find((q) => q.y === c.y && (q.x === c.x || q.x + 1 === c.x)); if (d) { const side = c.x === d.x ? 1 : -1; drawWedge(ctx, (d.x + 1) * CELL - side * 26, f, side, 1.35); } }
   else drawIcon(ctx, ui.sel, x, f, 1, t);
   ctx.globalAlpha = 1;
   const by = c.y * FH + 18 + Math.sin(t / 200) * 6;
@@ -729,7 +751,7 @@ function drawMeter(ctx, s, prev, t) {
 
 export function trayFor(state, levelId) {
   const L = LEVELS[levelId || state.levelId];
-  const parts = ['rampR', 'rampL', 'string', 'ball', 'mouse', 'dot'].filter((k) => L.inventory[k] !== undefined);
+  const parts = ['rampR', 'rampL', 'string', 'ball', 'mouse', 'dot', 'wedge'].filter((k) => L.inventory[k] !== undefined);
   return [...parts, 'undo', 'go', 'help', 'home', 'sound', 'full'];
 }
 
@@ -748,7 +770,7 @@ function drawTray(ctx, s, ui, view, t) {
     if (ui.mode === 'cell' && ui.sel === k) rrs(ctx, x - bw / 2, 456, bw, 74, 18, CONFIG.playerColors[s.turn % 4], 4);
     if (view.hint && view.hint.type === k && ui.mode === 'tray') glow(ctx, x, 494, 44, 'rgba(255,230,150,0.9)', 0.25 + 0.2 * Math.sin(t / 380));
     ctx.globalAlpha = usable ? 1 : 0.25;
-    const sc = k === 'rampR' || k === 'rampL' || k === 'string' ? 0.72 : k === 'mouse' ? 1.15 : 0.86;
+    const sc = k === 'rampR' || k === 'rampL' || k === 'string' || k === 'wedge' ? 0.72 : k === 'mouse' ? 1.15 : 0.86;
     const pop = sel ? 1.08 + 0.03 * Math.sin(t / 200) : 1;
     drawIcon(ctx, k, x, k === 'mouse' ? 512 : 518, sc * pop, t, k === 'go' ? (ui.holdKind === 'go' ? ui.hold : 0) : k === 'home' ? (ui.holdKind === 'home' ? ui.hold : 0) : k === 'sound' ? ui.muted : k === 'full' ? ui.full : 0);
     ctx.globalAlpha = 1;
@@ -820,31 +842,41 @@ function miniHouse(ctx, L, x, y, scale, t) {
   ctx.restore();
 }
 
+// The players card on the left, then the houses in two rows of three (reading order).
+// Each house card: the house picture, cookies for how tricky it is, the solved star (gold, top left)
+// and the par star (blue, top right) with dots under it for the fewest pieces it takes.
 function drawPicker(ctx, view, t) {
   drawHills(ctx);
   const cards = [{ kind: 'players' }, ...LEVEL_LIST.map((L, i) => ({ kind: 'house', L, i }))];
-  const xs = [70, 232, 434, 636, 838], widths = [110, 186, 186, 186, 186];
-  for (let i = 0; i < cards.length; i++) {
-    const c = cards[i], sel = view.pickerSel === i;
-    const w = widths[i], h = i === 0 ? 170 : 300, x = xs[i], y = 262;
+  const pos = (i) => i === 0 ? { x: 84, y: 270, w: 120, h: 190 } : { x: 300 + ((i - 1) % 3) * 226, y: 148 + Math.floor((i - 1) / 3) * 244, w: 212, h: 226 };
+  const order = cards.map((c, i) => i).sort((a, b) => (view.pickerSel === a) - (view.pickerSel === b)); // the selected card on top
+  for (const i of order) {
+    const c = cards[i], sel = view.pickerSel === i, { x, y, w, h } = pos(i);
     const k = sel ? 1.06 + 0.02 * Math.sin(t / 300) : 1;
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
     if (sel) glow(ctx, 0, 0, w, 'rgba(255,211,107,0.7)', 0.35);
-    rr(ctx, -w / 2, -h / 2, w, h, 26, sel ? 'rgba(40,46,96,0.95)' : C.panel);
+    rr(ctx, -w / 2, -h / 2, w, h, 26, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
     rrs(ctx, -w / 2, -h / 2, w, h, 26, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
     if (c.kind === 'players') {
-      for (let p = 0; p < view.players; p++) token(ctx, (p % 2 ? 22 : -22), (p < 2 ? -24 : 24), 20, p);
+      for (let p = 0; p < view.players; p++) token(ctx, (p % 2 ? 24 : -24), (p < 2 ? -26 : 26), 22, p);
     } else {
-      const sc = (w - 40) / (c.L.w * 14);
-      miniHouse(ctx, c.L, 0, 46, sc, t);
-      for (let d = 0; d <= c.i; d++) drawCookie(ctx, (d - c.i / 2) * 28, 104, 11, 0); // difficulty
-      if (view.solved && view.solved[c.i]) { glow(ctx, w / 2 - 26, -h / 2 + 26, 50, 'rgba(255,220,120,0.9)', 0.6); star(ctx, w / 2 - 26, -h / 2 + 26, 22 + Math.sin(t / 300) * 2, '#ffd36b'); }
+      const sc = Math.min((w - 44) / (c.L.w * 14), 1.05);
+      miniHouse(ctx, c.L, 0, 50, sc, t);
+      const nCk = c.i + 1, gap = Math.min(28, (w - 40) / nCk);
+      for (let d = 0; d < nCk; d++) drawCookie(ctx, (d - (nCk - 1) / 2) * gap, 84, 10, 0); // difficulty
+      const sx = -w / 2 + 30, px = w / 2 - 30, sy = -h / 2 + 30;
+      if (view.solved && view.solved[c.i]) { glow(ctx, sx, sy, 46, 'rgba(255,220,120,0.9)', 0.6); star(ctx, sx, sy, 21 + Math.sin(t / 300) * 2, '#ffd36b'); }
+      else starSlot(ctx, sx, sy, 17, 'rgba(255,211,107,0.35)');
+      if (view.parSolved && view.parSolved[c.i]) { glow(ctx, px, sy, 46, 'rgba(143,227,255,0.9)', 0.55); star(ctx, px, sy, 21 + Math.sin(t / 300 + 1) * 2, PAR); }
+      else starSlot(ctx, px, sy, 17, 'rgba(143,227,255,0.45)');
+      const n = c.L.par || 0; // the par: one dot per piece
+      for (let d = 0; d < n; d++) circle(ctx, px + (d - (n - 1) / 2) * 11, sy + 28, 4, 'rgba(143,227,255,0.95)');
     }
     ctx.restore();
   }
 }
 
-function drawWinOverlay(ctx, t, since) {
+function drawWinOverlay(ctx, t, since, par) {
   for (let i = 0; i < 26; i++) {
     const fall = ((since / 9 + i * 53) % 600) - 40;
     const x = (i * 137 + Math.sin(since / 600 + i) * 30) % LW;
@@ -852,10 +884,27 @@ function drawWinOverlay(ctx, t, since) {
   }
   const k = Math.min(1, since / 700);
   const s = ease(k) * (1 + 0.05 * Math.sin(t / 250));
-  ctx.save(); ctx.translate(480, 120); ctx.scale(s, s);
+  const gx = par ? 430 : 480;
+  ctx.save(); ctx.translate(gx, 120); ctx.scale(s, s);
   glow(ctx, 0, 0, 110, 'rgba(255,220,120,0.9)', 0.6);
   star(ctx, 0, 0, 58, '#ffd36b'); star(ctx, 0, 0, 40, '#fff1b8');
   ctx.restore();
+  if (par) { // the second star: solved with the fewest pieces? pips: the pieces used (blue up to par, red beyond)
+    const k2 = Math.min(1, Math.max(0, (since - 600) / 600)), s2 = ease(k2) * (par.got ? 1 + 0.05 * Math.sin(t / 250 + 1) : 1);
+    ctx.save(); ctx.translate(560, 120); ctx.scale(s2, s2);
+    if (par.got) { glow(ctx, 0, 0, 100, 'rgba(143,227,255,0.9)', 0.6); star(ctx, 0, 0, 50, PAR); star(ctx, 0, 0, 33, '#e6fbff'); }
+    else { circle(ctx, 0, 0, 56, 'rgba(12,18,46,0.6)'); starSlot(ctx, 0, 0, 46, 'rgba(143,227,255,0.7)'); }
+    ctx.restore();
+    if (k2 > 0) {
+      const n = Math.max(par.used, par.n), y = 200;
+      rr(ctx, 560 - n * 13 - 14, y - 17, n * 26 + 28, 34, 17, C.panel);
+      for (let i = 0; i < n; i++) {
+        const x = 560 + (i - (n - 1) / 2) * 26;
+        if (i < par.used) circle(ctx, x, y, 8, i < par.n ? PAR : '#ff7a7a');
+        if (i < par.n) { ctx.strokeStyle = PAR; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, 9.5, 0, Math.PI * 2); ctx.stroke(); }
+      }
+    }
+  }
   if (since > 1200) { const p = 1 + 0.06 * Math.sin(t / 260); rr(ctx, 846, 436, 96, 92, 30, C.panel); ctx.save(); ctx.translate(894, 494); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1, t, 0); ctx.restore(); }
 }
 
@@ -914,7 +963,7 @@ export function render(ctx, view) {
     for (let y = 0; y < LH; y += 6) { ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fillRect(0, y, LW, 2); }
     ctx.fillStyle = C.cream; for (let i = 0; i < 2; i++) { const x = LW - 70 + i * 34; ctx.beginPath(); ctx.moveTo(x, 34); ctx.lineTo(x - 30, 56); ctx.lineTo(x, 78); ctx.fill(); }
   }
-  if (screen === 'win') drawWinOverlay(ctx, t, view.since || 0);
+  if (screen === 'win') drawWinOverlay(ctx, t, view.since || 0, view.par);
 }
 
 // ---------- teaching: intro, habit bubbles, spotlight ----------
@@ -1023,6 +1072,28 @@ export function drawBubble(ctx, kind, a, t, since, sc) {
         drawCookie(ctx, lerp(ox - 50, ox - 30, ease(q)), f - 8, 7, q * 6);
         if (p > 0.44) { ctx.globalAlpha = 0.5 * (1 - seg(p, 0.44, 0.95)); ctx.strokeStyle = C.cream; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(ox, -14, 9, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
       }
+    }
+    line(ctx, [0, -52, 0, f + 2], 'rgba(247,234,208,0.35)', 2);
+  } else if (kind === 'wedge') { // left: a rolling ball stops softly at a wedge. right: a wedged door will not open for the dog
+    // left half: open doorway, the ball rolls in and stops against the wedge with no bang
+    const lx = -52;
+    line(ctx, [lx + 22, -50, lx + 22, f], C.beam, 6);
+    ctx.fillStyle = '#c99260'; ctx.beginPath(); ctx.moveTo(lx + 22, -42); ctx.lineTo(lx + 40, -36); ctx.lineTo(lx + 40, f); ctx.lineTo(lx + 22, f); ctx.fill();
+    drawWedge(ctx, lx + 6, f, 1, 0.8);
+    const stopAt = lx - 12, bxx = lerp(lx - 70, stopAt, ease(seg(p, 0.05, 0.42)));
+    drawBall(ctx, bxx, f - 12, 11, bxx / 7);
+    if (p > 0.42 && p < 0.7) { ctx.globalAlpha = 0.6 * (1 - seg(p, 0.42, 0.7)); ctx.strokeStyle = C.cream; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(stopAt, f - 12, 15 + seg(p, 0.42, 0.7) * 6, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    // right half: a shut door with a wedge; the dog pushes, the door only shakes; the dog sits and waits
+    const rx = 58, shake = p > 0.45 && p < 0.7 ? Math.sin(p * 120) * 2.5 : 0;
+    line(ctx, [rx, -50, rx, f], C.beam, 6);
+    rr(ctx, rx - 7 + shake, -42, 14, f + 42, 3, '#c99260'); circle(ctx, rx - 2 + shake, -4, 2.5, C.lamp);
+    drawWedge(ctx, rx - 18, f, 1, 0.8);
+    const q = seg(p, 0.1, 0.45), back = seg(p, 0.7, 0.85);
+    mini(ctx, lerp(rx - 64, rx - 42, ease(q)) - back * 8, f, 0.5, () => drawDog(ctx, 0, 0, p < 0.85 ? 'fetch' : 'asleep', 1, t));
+    if (p > 0.45 && p < 0.75) { // little shake marks: the door only rattles
+      ctx.globalAlpha = 1 - seg(p, 0.45, 0.75);
+      for (const sd of [-1, 1]) for (let i = 0; i < 2; i++) line(ctx, [rx + sd * (13 + i * 6), -30 + i * 14, rx + sd * (13 + i * 6), -20 + i * 14], C.lamp, 3);
+      ctx.globalAlpha = 1;
     }
     line(ctx, [0, -52, 0, f + 2], 'rgba(247,234,208,0.35)', 2);
   } else if (kind === 'baby') { // a loud bang near the crib makes the baby cry

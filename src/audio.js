@@ -110,9 +110,11 @@ export const sfx = {
   hush() { hiss(0.9, 3000, 1, 0.05, 0, 'highpass'); bell(440, 0.05, 0.3); },
   plop() { tone('sine', 300, 700, 0.12, 0.2); bell(784, 0.06, 0.08); },
   step() { tone('sine', 120, 90, 0.06, 0.06); },
+  rattle() { for (let i = 0; i < 3; i++) tone('square', 160, 140, 0.05, 0.05, i * 0.07); },
+  soft() { tone('sine', 260, 200, 0.1, 0.08); },
 };
 
 export const eventSound = {
   catWake: 'meow', jarTip: 'clink', knock: 'tap', thud: 'thud', stringPull: 'pull', creak: 'creak', tumble: 'tumble',
-  yowl: 'yowl', cry: 'cry', doorOpen: 'creak', plop: 'plop', dogWake: 'woof', pickUp: 'tap', drop: 'plop', hush: 'hush', squeak: 'squeak', stairs: 'step',
+  yowl: 'yowl', cry: 'cry', doorOpen: 'creak', plop: 'plop', dogWake: 'woof', pickUp: 'tap', drop: 'plop', hush: 'hush', squeak: 'squeak', stairs: 'step', rattle: 'rattle', wedgeStop: 'soft',
 };

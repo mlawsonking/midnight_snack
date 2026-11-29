@@ -6,11 +6,11 @@ Midnight Snack (the family game; plays on a TV). A cooperative contraption build
 
 ## Core loop
 
-Players take turns holding the remote. On your turn you move a cursor around a cutaway house and place one thing (a ramp, a length of string, a red-dot lamp, a bowl, a door-wedge, etc.). When the family agrees it is ready, someone presses go. Phase changes from build to run and the whole chain plays out by itself, tick by tick: the cookie starts in the kitchen jar, creatures react to triggers according to their fixed habits, and the cookie is passed along. If it reaches the kids' bedroom without the noise level exceeding the budget, the family wins; otherwise someone wakes up, the funny failure plays, and the family rewinds to build and tries again.
+Players take turns holding the remote. On your turn you move a cursor around a cutaway house and place one thing (a ramp, a length of string, a red-dot lamp, a toy mouse, a door wedge, etc.). When the family agrees it is ready, someone presses go. Phase changes from build to run and the whole chain plays out by itself, tick by tick: the cookie starts in the kitchen jar, creatures react to triggers according to their fixed habits, and the cookie is passed along. If it reaches the kids' bedroom without the noise level exceeding the budget, the family wins; otherwise someone wakes up, the funny failure plays, and the family rewinds to build and tries again.
 
 ## Control scheme
 
-Two directions (previous/next) plus one button, everywhere. Title: button starts. Players: left/right picks 1 to 4 tokens, button confirms. House picker: left/right over the players card and three house pictures, button opens. Build: a tray of slots (the parts this house has, take back, go, home, sound, fullscreen); button on a part shows a ghost that left/right moves over the legal spots (plus an X spot to back out), button places it. Go and home need a 1-second hold (a ring fills). Run: holding the button speeds it up. Keyboard: Left/Right + Enter/Space (M mutes, F toggles fullscreen as conveniences). Gamepad: d-pad/stick left-right + A. A Roku remote (left/right/OK) is enough.
+Two directions (previous/next) plus one button, everywhere. Title: button starts. Players: left/right picks 1 to 4 tokens, button confirms. House picker: left/right over the players card and the house pictures (six since Milestone 3), button opens. Build: a tray of slots (the parts this house has, take back, go, home, sound, fullscreen); button on a part shows a ghost that left/right moves over the legal spots (plus an X spot to back out), button places it. Go and home need a 1-second hold (a ring fills). Run: holding the button speeds it up. Keyboard: Left/Right + Enter/Space (M mutes, F toggles fullscreen as conveniences). Gamepad: d-pad/stick left-right + A. A Roku remote (left/right/OK) is enough.
 
 ## Win and loss
 
@@ -37,6 +37,14 @@ Recommendation: a discrete, tick-based grid simulation with integer state, not f
 - The jar spills in a fixed direction per house (the jar leans), drawn so it can be seen.
 - Hint: after two failed runs in a house, a soft glow marks one piece of the known solution closest to what is built (`hint()` in the engine).
 - Presentation: 1920x1080 canvas, a gentle camera (fits the house while building, leans in on the action while running), squash and stretch with anticipation, noise ripples, the budget shown as sleeping faces that stir, the woken grown-up in the doorway with a candle.
+
+## Milestone 3 changes
+
+- One new part, the door wedge (pitched for this game). Habit: it holds its door just as it is. It goes beside any door; anything rolling into its cell stops there softly (no noise, where a wall or closed door would thud); a wedged closed door cannot be opened by the dog, the grown-up or a string (they rattle it once, noise 1, and wait). Choices: a quiet stop beside the dog, or before an open nursery door and the crib. Interference: it locks the dog or the grown-up out, beats a string, or stops a ball or mouse meant for the jar. It has its own habit bubble (a ball stops at a wedge; a wedged door only shakes for the dog), a tour stop and a ghost reaction.
+- Two new houses after the big house. House 5, the crooked house (budget 5): the jar leans away from the kids' room towards the dog and the shut nursery door; every win uses the wedge (it is the house that introduces it), lured by the red dot or the toy mouse, with a creak or a string. House 6, the tower house (budget 5): the kids sleep upstairs so the dog carries the cookie up the stairs; a string opens the shut kitchen door; the wedge is optional (it holds a fast cookie by the open nursery door).
+- Par: each house stores the solver's minimum pieces (`par`: 1, 2, 3, 3, 3, 3). Solving in par or fewer earns a second, blue star, shown on the picker (with par dots) and on the win screen (pips for the pieces used: blue up to par, red beyond). Saves become `{v: 3, solved, par}`; v2 and array saves still load.
+- The picker shows the players card plus six houses in two rows of three.
+- `explain()` gains `doorWedged`, `wedgeStopped` and `wedgeRattle` (all with the wedge bubble). The four older houses are untouched: identical solver results.
 
 ## Visual direction
 

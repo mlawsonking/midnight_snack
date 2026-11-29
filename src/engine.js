@@ -1,5 +1,5 @@
 /*
-Midnight Snack - deterministic rules engine (Milestone 2).
+Midnight Snack - deterministic rules engine (Milestone 3).
 
 Pure rules only: no rendering, no host APIs, no randomness except the seeded
 PRNG below, no clock. Integer grid, one fixed tick per step. Plain objects and
@@ -37,7 +37,8 @@ HEADLESS API (all functions return NEW state objects; inputs are never mutated)
 
 PART TYPES: 'rampR', 'rampL' (sets roll direction, power 3), 'string' (tripwire tied to the
 adjacent closed door: anything entering its cell opens the door quietly), 'ball' (an item;
-may sit on a ramp), 'dot' (red-dot lamp), 'mouse' (wind-up toy mouse: an item the cat chases).
+may sit on a ramp), 'dot' (red-dot lamp), 'mouse' (wind-up toy mouse: an item the cat chases),
+'wedge' (door wedge, Milestone 3: goes beside any door and holds it just as it is; see HABITS).
 
 GRID: x 0..w-1, y 0..h-1 (y 0 is the top floor). A door sits between cell x and x+1 on
 floor y. Stairs {x, y} join (x, y) (the stair head, a hole nobody builds on) to (x, y+1).
@@ -64,6 +65,9 @@ HABITS
   items:  roll one cell per tick while power lasts; a ramp sets direction and power; a wall
           or closed door stops them (thud). Rolling into a stair head they tumble down one
           floor and keep rolling (power stairPower). A rolling ball or mouse tips the jar.
+  wedge:  anything rolling into its cell stops there softly (wedgeStop, noise 0). A closed door
+          with a wedge stays shut: the dog and the grown-up rattle it once (rattle, noise 1) and
+          wait; a string tied to it rattles instead of opening it.
 Seed: only cosmetic values (snore rhythm) come from the PRNG, so outcomes never depend on it.
 */
 
@@ -87,9 +91,9 @@ function nextRand(s) {
   return (t ^ (t >>> 14)) >>> 0;
 }
 
-export const PART_TYPES = ['rampR', 'rampL', 'string', 'ball', 'dot', 'mouse'];
+export const PART_TYPES = ['rampR', 'rampL', 'string', 'ball', 'dot', 'mouse', 'wedge'];
 
-const BASE_NOISE = { jarTip: 1, knock: 1, thud: 2, stringPull: 1, creak: 3, yowl: 3, cry: 3, tumble: 1, squeak: 1, doorOpen: 0, plop: 0, dogWake: 0, pickUp: 0, drop: 0, catWake: 0, hush: 0, stairs: 0 };
+const BASE_NOISE = { jarTip: 1, knock: 1, thud: 2, stringPull: 1, creak: 3, yowl: 3, cry: 3, tumble: 1, squeak: 1, rattle: 1, wedgeStop: 0, doorOpen: 0, plop: 0, dogWake: 0, pickUp: 0, drop: 0, catWake: 0, hush: 0, stairs: 0 };
 const DEFAULTS = { dogView: 1, babyHear: 4, babyThreshold: 2, rampPower: 3, knockPower: 2, jarPower: 2, stairPower: 2, quietLimit: 8, tickLimit: 240, stairs: [], solutions: [] };
 
 function makeLevel(o) {
@@ -114,7 +118,7 @@ export const LEVEL_0 = makeLevel({
   jar: { x: 0, y: 1, dir: 1 }, goal: { x: 6, y: 1 }, buildFloors: [1],
   creatures: [{ id: 'cat', kind: 'cat', x: 1, y: 1 }, { id: 'dog', kind: 'dog', x: 3, y: 1 }, { id: 'parent', kind: 'parent', x: 6, y: 0 }],
   inventory: { rampR: 1, dot: 1 },
-  budget: 4,
+  budget: 4, par: 1,
   solutions: [[P('dot', 0, 1)]],
 });
 
@@ -132,7 +136,7 @@ export const LEVEL_1 = makeLevel({
   jar: { x: 0, y: 1, dir: 1 }, goal: { x: 7, y: 1 }, buildFloors: [1],
   creatures: [{ id: 'cat', kind: 'cat', x: 1, y: 1 }, { id: 'dog', kind: 'dog', x: 3, y: 1 }, { id: 'baby', kind: 'baby', x: 9, y: 1 }, { id: 'parent', kind: 'parent', x: 7, y: 0 }],
   inventory: { rampR: 2, rampL: 1, string: 1, ball: 1, dot: 1 },
-  budget: 6,
+  budget: 6, par: 2,
   solutions: [[P('dot', 0, 1), P('string', 5, 1)], [P('dot', 0, 1), P('rampR', 2, 1), P('rampR', 5, 1)], [P('dot', 0, 1), P('rampR', 2, 1), P('rampR', 4, 1), P('string', 5, 1)]],
 });
 
@@ -149,7 +153,7 @@ export const LEVEL_2 = makeLevel({
   jar: { x: 0, y: 0, dir: 1 }, goal: { x: 7, y: 1 }, buildFloors: [0, 1],
   creatures: [{ id: 'cat', kind: 'cat', x: 2, y: 0 }, { id: 'dog', kind: 'dog', x: 2, y: 1 }, { id: 'baby', kind: 'baby', x: 9, y: 1 }, { id: 'parent', kind: 'parent', x: 8, y: 0 }],
   inventory: { rampR: 2, rampL: 1, string: 1, ball: 1, dot: 1 },
-  budget: 7, babyHear: 5,
+  budget: 7, babyHear: 5, par: 3,
   solutions: [
     [P('dot', 0, 0), P('rampR', 1, 0), P('string', 4, 1), P('rampR', 5, 1)],
     [P('dot', 0, 0), P('rampR', 1, 0), P('string', 4, 1), P('rampL', 5, 1)],
@@ -172,7 +176,7 @@ export const LEVEL_3 = makeLevel({
   jar: { x: 7, y: 0, dir: -1 }, goal: { x: 6, y: 1 }, buildFloors: [0, 1],
   creatures: [{ id: 'cat', kind: 'cat', x: 8, y: 0 }, { id: 'dog', kind: 'dog', x: 0, y: 1 }, { id: 'baby', kind: 'baby', x: 11, y: 1 }, { id: 'parent', kind: 'parent', x: 0, y: 0 }],
   inventory: { rampR: 1, rampL: 1, string: 1, ball: 1, dot: 1, mouse: 1 },
-  budget: 4,
+  budget: 4, par: 3,
   solutions: [
     [P('dot', 0, 0), P('rampL', 3, 0), P('string', 3, 1)],
     [P('dot', 0, 0), P('rampR', 6, 0), P('rampL', 9, 1), P('string', 8, 1)],
@@ -180,11 +184,60 @@ export const LEVEL_3 = makeLevel({
   ],
 });
 
-export const LEVEL_LIST = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3];
-export const LEVELS = { littlehouse: LEVEL_0, cottage: LEVEL_1, tallhouse: LEVEL_2, bighouse: LEVEL_3 };
+// House 5: the crooked house (Milestone 3). The jar leans away from the kids' room, towards the
+// dog and the closed nursery door. A wedge by the hall door stops the cookie quietly beside the
+// dog; without it the cookie thuds against the nursery door and the baby cries. Every win here
+// uses the wedge (it is the house that introduces it); the cat can be lured by the dot or the mouse.
+export const LEVEL_4 = makeLevel({
+  id: 'crookedhouse', w: 10, h: 2,
+  rooms: [
+    { id: 'landing', kind: 'landing', y: 0, x0: 0, x1: 0 }, { id: 'parents', kind: 'parents', y: 0, x0: 1, x1: 4 }, { id: 'attic', kind: 'attic', y: 0, x0: 5, x1: 9 },
+    { id: 'kids', kind: 'kids', y: 1, x0: 0, x1: 1 }, { id: 'kitchen', kind: 'kitchen', y: 1, x0: 2, x1: 6 },
+    { id: 'hall', kind: 'hall', y: 1, x0: 7, x1: 7 }, { id: 'nursery', kind: 'nursery', y: 1, x0: 8, x1: 9 },
+  ],
+  doors: [{ id: 'kidsDoor', x: 1, y: 1, open: false }, { id: 'hallDoor', x: 6, y: 1, open: true }, { id: 'nurseryDoor', x: 7, y: 1, open: false }, { id: 'parentsDoor', x: 0, y: 0, open: true }],
+  stairs: [{ x: 0, y: 0 }],
+  jar: { x: 3, y: 1, dir: 1 }, goal: { x: 1, y: 1 }, buildFloors: [1],
+  creatures: [{ id: 'cat', kind: 'cat', x: 4, y: 1 }, { id: 'dog', kind: 'dog', x: 7, y: 1 }, { id: 'baby', kind: 'baby', x: 9, y: 1 }, { id: 'parent', kind: 'parent', x: 2, y: 0 }],
+  inventory: { rampR: 1, rampL: 1, string: 1, ball: 1, mouse: 1, dot: 1, wedge: 1 },
+  budget: 5, par: 3,
+  solutions: [
+    [P('dot', 2, 1), P('rampR', 5, 1), P('wedge', 6, 1)],
+    [P('mouse', 2, 1), P('rampR', 5, 1), P('wedge', 6, 1)],
+    [P('dot', 3, 1), P('rampR', 5, 1), P('wedge', 6, 1), P('string', 2, 1)],
+  ],
+});
+
+// House 6: the tower house (Milestone 3). The kids sleep upstairs, so the dog must carry the
+// cookie up. The kitchen door is shut (a string opens it); an open nursery door lets a fast
+// cookie roll on into the crib unless a wedge stops it.
+export const LEVEL_5 = makeLevel({
+  id: 'towerhouse', w: 12, h: 2,
+  rooms: [
+    { id: 'attic', kind: 'attic', y: 0, x0: 0, x1: 2 }, { id: 'landing', kind: 'landing', y: 0, x0: 3, x1: 4 },
+    { id: 'kids', kind: 'kids', y: 0, x0: 5, x1: 7 }, { id: 'parents', kind: 'parents', y: 0, x0: 8, x1: 11 },
+    { id: 'nursery', kind: 'nursery', y: 1, x0: 0, x1: 1 }, { id: 'hall', kind: 'hall', y: 1, x0: 2, x1: 5 },
+    { id: 'kitchen', kind: 'kitchen', y: 1, x0: 6, x1: 9 }, { id: 'hall2', kind: 'hall', y: 1, x0: 10, x1: 11 },
+  ],
+  doors: [{ id: 'kidsDoor', x: 4, y: 0, open: false }, { id: 'parentsDoor', x: 7, y: 0, open: false },
+    { id: 'nurseryDoor', x: 1, y: 1, open: true }, { id: 'kitchenDoor', x: 5, y: 1, open: false }, { id: 'pantryDoor', x: 9, y: 1, open: false }],
+  stairs: [{ x: 4, y: 0 }],
+  jar: { x: 8, y: 1, dir: -1 }, goal: { x: 6, y: 0 }, buildFloors: [1],
+  creatures: [{ id: 'cat', kind: 'cat', x: 9, y: 1 }, { id: 'dog', kind: 'dog', x: 3, y: 1 }, { id: 'baby', kind: 'baby', x: 0, y: 1 }, { id: 'parent', kind: 'parent', x: 10, y: 0 }],
+  inventory: { rampL: 2, string: 1, mouse: 1, dot: 1, wedge: 1 },
+  budget: 5, par: 3,
+  solutions: [
+    [P('dot', 8, 1), P('rampL', 7, 1), P('string', 6, 1)],
+    [P('dot', 8, 1), P('rampL', 7, 1), P('string', 6, 1), P('rampL', 4, 1), P('wedge', 2, 1)],
+    [P('dot', 8, 1), P('rampL', 7, 1), P('string', 6, 1), P('rampL', 2, 1), P('mouse', 2, 1), P('wedge', 1, 1)],
+  ],
+});
+
+export const LEVEL_LIST = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5];
+export const LEVELS = { littlehouse: LEVEL_0, cottage: LEVEL_1, tallhouse: LEVEL_2, bighouse: LEVEL_3, crookedhouse: LEVEL_4, towerhouse: LEVEL_5 };
 
 export function levelList() {
-  return LEVEL_LIST.map((L, index) => ({ index, id: L.id, w: L.w, h: L.h, budget: L.budget, floors: L.buildFloors.slice() }));
+  return LEVEL_LIST.map((L, index) => ({ index, id: L.id, w: L.w, h: L.h, budget: L.budget, floors: L.buildFloors.slice(), par: L.par }));
 }
 
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -246,6 +299,17 @@ function doorForString(L, x, y) {
   for (const d of L.doors) if (d.y === y && !d.open && (d.x === x || d.x + 1 === x)) return d;
   return null;
 }
+function doorForWedge(L, x, y) { // any door, open or closed, beside this cell
+  for (const d of L.doors) if (d.y === y && (d.x === x || d.x + 1 === x)) return d;
+  return null;
+}
+function wedged(s, doorId) { for (const p of s.parts) if (p.type === 'wedge' && p.door === doorId) return true; return false; }
+function wedgeAt(s, x, y) { for (const p of s.parts) if (p.type === 'wedge' && p.x === x && p.y === y) return p; return null; }
+// A creature (or a string) pushes a wedged door: it rattles once and stays shut.
+function rattle(s, who, d, x, y) {
+  for (const e of s.events) if (e.type === 'rattle' && e.who === who && e.what === d.id) return;
+  emit(s, 'rattle', x, y, who, 0, d.id);
+}
 
 function cellLegal(s, type, x, y) {
   const L = lvl(s);
@@ -257,6 +321,7 @@ function cellLegal(s, type, x, y) {
   if (type === 'ball' || type === 'mouse') return here.length === 0 || (here.length === 1 && isRamp(here[0]));
   if (here.length !== 0) return false;
   if (type === 'string') return !!doorForString(L, x, y);
+  if (type === 'wedge') return !!doorForWedge(L, x, y);
   return type === 'rampR' || type === 'rampL';
 }
 
@@ -277,6 +342,7 @@ export function place(state, pl) {
   const id = s.nextPartId++;
   const part = { id, type: pl.type, x: pl.x, y: pl.y, player: s.turn };
   if (pl.type === 'string') part.door = doorForString(lvl(s), pl.x, pl.y).id;
+  if (pl.type === 'wedge') part.door = doorForWedge(lvl(s), pl.x, pl.y).id;
   s.parts.push(part);
   s.inventory[pl.type]--;
   s.history.push({ player: s.turn, partId: id });
@@ -378,7 +444,10 @@ function entered(s, x, y, who) {
   for (const p of s.parts) {
     if (p.type === 'string' && p.x === x && p.y === y) {
       const d = s.doors.find((dd) => dd.id === p.door);
-      if (d && !d.open) { d.open = true; emit(s, 'stringPull', x, y, who); }
+      if (d && !d.open) {
+        if (wedged(s, d.id)) rattle(s, 'string', d, x, y);
+        else { d.open = true; emit(s, 'stringPull', x, y, who); }
+      }
     }
   }
 }
@@ -468,7 +537,10 @@ function walkToward(s, c, tx, ty, doorSound) {
   if (mv.dx === 0) return;
   c.dir = mv.dx;
   const door = closedDoorBetween(s, c.y, c.x, c.x + mv.dx);
-  if (door) { door.open = true; emit(s, doorSound, c.x, c.y, c.id); return; }
+  if (door) {
+    if (wedged(s, door.id)) { rattle(s, c.id, door, c.x, c.y); return; } // held shut: wait
+    door.open = true; emit(s, doorSound, c.x, c.y, c.id); return;
+  }
   c.x += mv.dx;
   s.acted = true;
   entered(s, c.x, c.y, c.id);
@@ -552,6 +624,7 @@ function arrive(s, it, fromStairs) {
     if (c.kind === 'baby' && c.mode === 'asleep') startCry(s, c, 0);
   }
   if (it.x === L.goal.x && it.y === L.goal.y) { it.state = 'goal'; it.dir = 0; it.power = 0; emit(s, 'plop', it.x, it.y, it.id); return; }
+  if (wedgeAt(s, it.x, it.y)) { it.state = 'rest'; it.power = 0; it.dir = 0; emit(s, 'wedgeStop', it.x, it.y, it.id); return; }
   if (!fromStairs && stairHead(L, it.x, it.y)) {
     it.y += 1; it.power = L.stairPower;
     emit(s, 'tumble', it.x, it.y, it.id);
@@ -632,12 +705,13 @@ export function routeOf(s) {
   const L = lvl(s);
   for (let i = 0; i < L.stairs.length; i++) if (ev.some((e) => e.type === 'tumble' && e.who === 'cookie' && e.x === L.stairs[i].x)) tag += L.stairs.length > 1 ? ' stairs' + (i + 1) : ' stairs';
   if (ev.some((e) => e.type === 'squeak' || (e.who && e.who.indexOf('mouse') === 0))) tag += ' mouse';
+  if (ev.some((e) => e.type === 'wedgeStop')) tag += ' wedge';
   return tag;
 }
 
 // ---------- teaching (pure, derived from level data and a run's events) ----------
 
-const BUBBLE_FOR_NOISE = { creak: 'door', cry: 'baby' };
+const BUBBLE_FOR_NOISE = { creak: 'door', cry: 'baby', rattle: 'wedge' };
 
 // Why a finished run did not win: the first link of the chain that never happened.
 // bubble names the habit to show ('cat', 'catMouse', 'tip', 'dog', 'door', 'baby', 'meter', '');
@@ -658,27 +732,40 @@ export function explain(s) {
     const cry = ev.find((q) => q.type === 'cry');
     const cryCause = cry && cry.cause ? ev.find((q) => q.id === cry.cause) || null : null;
     const creak = ev.find((q) => q.type === 'creak');
-    const root = creak || cryCause || cry || e;
+    const rattled = ev.find((q) => q.type === 'rattle');
+    const root = creak || (rattled && rattled === e ? rattled : null) || cryCause || cry || rattled || e; // a rattle that tipped the meter names the wedge
     const bubble = BUBBLE_FOR_NOISE[root.type] || 'meter';
     const also = cry && baby && bubble !== 'baby' ? { bubble: 'baby', x: baby.x, y: baby.y } : null;
     const where = bubble === 'baby' && baby ? at(baby) : { x: root.x, y: root.y };
-    const reason = cry && (root === cryCause || root === cry) ? 'noiseWokeBaby' : creak ? 'loudDoor' : 'tooLoud';
+    const reason = cry && (root === cryCause || root === cry) ? 'noiseWokeBaby' : creak ? 'loudDoor' : root === rattled ? 'wedgeRattle' : 'tooLoud';
+    if (root === rattled) { const d = L.doors.find((q) => q.id === rattled.what); return mk(reason, bubble, { x: d.x, y: d.y }, { x: rattled.x, y: rattled.y }, also, { type: 'rattle', x: rattled.x, y: rattled.y, noise: rattled.noise, who: d.id }); }
     return mk(reason, bubble, where, { x: root.x, y: root.y }, also, { type: root.type, x: root.x, y: root.y, noise: root.noise, who: root.who });
   }
   // stuck or timeout
+  // Wedge (Milestone 3): a ball or mouse meant for the jar was stopped by a wedge.
+  const wedgeStop = (pred) => ev.find((e) => e.type === 'wedgeStop' && pred(e));
+  const wedgeMk = (reason, e, spot) => { const w = s.parts.find((p) => p.type === 'wedge' && p.x === e.x && p.y === e.y) || {}; const d = L.doors.find((q) => q.id === (w.door || e.what)) || { x: e.x, y: e.y, id: '' }; return mk(reason, 'wedge', { x: d.x, y: d.y }, spot || { x: e.x, y: e.y }, null, { type: e.type, x: e.x, y: e.y, noise: e.noise, who: d.id }); };
   if (!s.jar.tipped) {
+    const ws = wedgeStop((e) => e.who !== 'cookie');
+    if (ws && !ev.some((e) => e.type === 'catWake')) return wedgeMk('wedgeStopped', ws);
     const lureType = cat && ev.some((e) => e.type === 'catWake') ? 'catMissedJar' : 'catAsleep';
     const bubble = L.inventory.mouse !== undefined && s.parts.some((p) => p.type === 'mouse') ? 'catMouse' : 'cat';
     if (!cat) return mk('jarNotTipped', 'tip', L.jar);
     return mk(lureType, bubble, { x: cat.homeX, y: cat.homeY }, { x: L.jar.x, y: L.jar.y });
   }
+  // the dog (or a string) pushed a wedged door that stayed shut
+  const held = ev.find((e) => e.type === 'rattle' && (e.who === 'dog' || e.who === 'string'));
+  if (held && cookie.state !== 'goal') return wedgeMk('doorWedged', held, held.who === 'dog' && dog ? at(dog) : at(cookie));
   if (cookie.state === 'rest' || cookie.state === 'roll') {
     for (const d of L.doors) { // closed at the start (it may have been opened after the cookie stopped)
       if (d.open || d.y !== cookie.y || (d.x !== cookie.x && d.x + 1 !== cookie.x)) continue;
+      if (wedged(s, d.id) && ev.some((e) => e.type === 'thud' && e.who === 'cookie' && e.x === cookie.x && e.y === cookie.y)) return wedgeMk('doorWedged', { type: 'thud', x: cookie.x, y: cookie.y, noise: 2, what: d.id }, at(cookie));
       if (ev.some((e) => e.type === 'thud' && e.who === 'cookie' && e.x === cookie.x && e.y === cookie.y)) return mk('closedDoor', 'door', at(cookie), at(cookie), null, { type: 'door', x: d.x, y: d.y, noise: 0, who: d.id });
     }
     const wrong = ev.find((e) => e.type === 'pickUp' && e.what !== 'cookie');
     if (wrong && dog) return mk('dogFetchedOther', 'dog', { x: dog.homeX, y: dog.homeY }, at(cookie));
+    const cw = wedgeStop((e) => e.who === 'cookie' && e.x === cookie.x && e.y === cookie.y);
+    if (cw && cookie.state === 'rest') return wedgeMk('wedgeStopped', cw, at(cookie));
     if (s.result === 'timeout') return mk('goingRound', '', at(cookie));
     if (dog) return mk('cookieStopped', 'dog', { x: dog.homeX, y: dog.homeY }, at(cookie));
     return mk('cookieStopped', '', at(cookie));
@@ -698,6 +785,11 @@ export function tourStops(s) {
   let door = null, bd = 1000;
   for (const d of L.doors) { if (d.open) continue; const dist = Math.abs(d.x - L.goal.x) + Math.abs(d.y - L.goal.y) * 10; if (dist < bd) { bd = dist; door = d; } }
   if (door) out.push({ bubble: 'door', who: door.id, x: door.x, y: door.y });
+  if (L.inventory.wedge !== undefined) { // the open door nearest the jar (where a wedge stops things), else any door
+    let wd = null, wb = 1000;
+    for (const d of L.doors) { if (d.y !== L.jar.y && L.buildFloors.indexOf(d.y) < 0) continue; const dist = Math.abs(d.x - L.jar.x) + (d.open ? 0 : 20) + (d === door ? 40 : 0); if (dist < wb) { wb = dist; wd = d; } }
+    if (wd) out.push({ bubble: 'wedge', who: wd.id, x: wd.x, y: wd.y });
+  }
   if (baby) out.push({ bubble: 'baby', who: 'baby', x: baby.x, y: baby.y });
   if (parent) out.push({ bubble: 'meter', who: 'parent', x: parent.x, y: parent.y });
   return out;
@@ -717,6 +809,7 @@ export function reaction(s, pl) {
   if ((pl.type === 'ball' || pl.type === 'mouse') && nearDog) return { bubble: 'dog', who: 'dog', x: dog.x, y: dog.y };
   if (pl.type === 'ball' && pl.y === L.jar.y && rampAt(s, pl.x, pl.y) === sign(L.jar.x - pl.x)) return { bubble: 'tip', who: 'jar', x: L.jar.x, y: L.jar.y };
   if (pl.type === 'string') { const d = doorForString(L, pl.x, pl.y); if (d) return { bubble: 'door', who: d.id, x: d.x, y: d.y }; }
+  if (pl.type === 'wedge') { const d = doorForWedge(L, pl.x, pl.y); if (d) return { bubble: 'wedge', who: d.id, x: d.x, y: d.y }; }
   return null;
 }
 

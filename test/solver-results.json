@@ -18,6 +18,7 @@
     "timeout": 0
    },
    "minimumPiecesToWin": 1,
+   "par": 1,
    "distinctRoutes": [
     {
      "route": "tip:cat door:none carry:dog",
@@ -38,7 +39,8 @@
     "stuck": []
    },
    "deterministic": true,
-   "seconds": 0.1
+   "seconds": 0.1,
+   "parMatchesSolver": true
   },
   {
    "index": 1,
@@ -57,6 +59,7 @@
     "timeout": 772
    },
    "minimumPiecesToWin": 2,
+   "par": 2,
    "distinctRoutes": [
     {
      "route": "tip:cat door:string carry:dog",
@@ -183,7 +186,8 @@
     ]
    },
    "deterministic": true,
-   "seconds": 0.6
+   "seconds": 1,
+   "parMatchesSolver": true
   },
   {
    "index": 2,
@@ -202,6 +206,7 @@
     "timeout": 21423
    },
    "minimumPiecesToWin": 3,
+   "par": 3,
    "distinctRoutes": [
     {
      "route": "tip:cat door:parent carry:roll stairs",
@@ -353,7 +358,8 @@
     ]
    },
    "deterministic": true,
-   "seconds": 36.2
+   "seconds": 44.1,
+   "parMatchesSolver": true
   },
   {
    "index": 3,
@@ -372,6 +378,7 @@
     "timeout": 34011
    },
    "minimumPiecesToWin": 3,
+   "par": 3,
    "distinctRoutes": [
     {
      "route": "tip:cat door:string carry:dog stairs1",
@@ -605,7 +612,311 @@
     ]
    },
    "deterministic": true,
-   "seconds": 69.5
+   "seconds": 94.5,
+   "parMatchesSolver": true
+  },
+  {
+   "index": 4,
+   "id": "crookedhouse",
+   "budget": 5,
+   "candidates": 35,
+   "pieces": 7,
+   "arrangementsTried": 29225,
+   "capped": false,
+   "cap": 2000000,
+   "allArrangementsUpToPieces": 7,
+   "wins": 91,
+   "failing": {
+    "woke": 9244,
+    "stuck": 18919,
+    "timeout": 971
+   },
+   "minimumPiecesToWin": 3,
+   "par": 3,
+   "distinctRoutes": [
+    {
+     "route": "tip:cat door:dog carry:dog wedge",
+     "count": 44,
+     "minPieces": 3,
+     "example": [
+      [
+       "rampR",
+       5,
+       1
+      ],
+      [
+       "dot",
+       2,
+       1
+      ],
+      [
+       "wedge",
+       6,
+       1
+      ]
+     ],
+     "noise": 4,
+     "ticks": 14
+    },
+    {
+     "route": "tip:cat door:dog carry:dog mouse wedge",
+     "count": 38,
+     "minPieces": 3,
+     "example": [
+      [
+       "rampR",
+       5,
+       1
+      ],
+      [
+       "mouse",
+       2,
+       1
+      ],
+      [
+       "wedge",
+       6,
+       1
+      ]
+     ],
+     "noise": 5,
+     "ticks": 14
+    },
+    {
+     "route": "tip:cat door:string carry:dog wedge",
+     "count": 8,
+     "minPieces": 4,
+     "example": [
+      [
+       "rampR",
+       5,
+       1
+      ],
+      [
+       "string",
+       2,
+       1
+      ],
+      [
+       "dot",
+       3,
+       1
+      ],
+      [
+       "wedge",
+       6,
+       1
+      ]
+     ],
+     "noise": 2,
+     "ticks": 13
+    },
+    {
+     "route": "tip:cat door:string carry:dog mouse wedge",
+     "count": 1,
+     "minPieces": 6,
+     "example": [
+      [
+       "rampR",
+       5,
+       1
+      ],
+      [
+       "rampL",
+       0,
+       1
+      ],
+      [
+       "string",
+       2,
+       1
+      ],
+      [
+       "dot",
+       3,
+       1
+      ],
+      [
+       "mouse",
+       0,
+       1
+      ],
+      [
+       "wedge",
+       6,
+       1
+      ]
+     ],
+     "noise": 4,
+     "ticks": 13
+    }
+   ],
+   "shortestFailingExamples": {
+    "stuck": [],
+    "woke": [
+     [
+      "ball",
+      8,
+      1
+     ]
+    ],
+    "timeout": [
+     [
+      "rampR",
+      2,
+      1
+     ],
+     [
+      "rampL",
+      5,
+      1
+     ],
+     [
+      "ball",
+      2,
+      1
+     ]
+    ]
+   },
+   "deterministic": true,
+   "seconds": 2.8,
+   "parMatchesSolver": true
+  },
+  {
+   "index": 5,
+   "id": "towerhouse",
+   "budget": 5,
+   "candidates": 36,
+   "pieces": 6,
+   "arrangementsTried": 37577,
+   "capped": false,
+   "cap": 2000000,
+   "allArrangementsUpToPieces": 6,
+   "wins": 88,
+   "failing": {
+    "woke": 2704,
+    "stuck": 34785,
+    "timeout": 0
+   },
+   "minimumPiecesToWin": 3,
+   "par": 3,
+   "distinctRoutes": [
+    {
+     "route": "tip:cat door:string+dog carry:dog",
+     "count": 77,
+     "minPieces": 3,
+     "example": [
+      [
+       "rampL",
+       7,
+       1
+      ],
+      [
+       "string",
+       6,
+       1
+      ],
+      [
+       "dot",
+       8,
+       1
+      ]
+     ],
+     "noise": 5,
+     "ticks": 13
+    },
+    {
+     "route": "tip:cat door:string+dog carry:dog wedge",
+     "count": 9,
+     "minPieces": 5,
+     "example": [
+      [
+       "rampL",
+       4,
+       1
+      ],
+      [
+       "rampL",
+       7,
+       1
+      ],
+      [
+       "string",
+       6,
+       1
+      ],
+      [
+       "dot",
+       8,
+       1
+      ],
+      [
+       "wedge",
+       2,
+       1
+      ]
+     ],
+     "noise": 5,
+     "ticks": 17
+    },
+    {
+     "route": "tip:cat door:string+dog carry:dog mouse wedge",
+     "count": 2,
+     "minPieces": 6,
+     "example": [
+      [
+       "rampL",
+       2,
+       1
+      ],
+      [
+       "rampL",
+       7,
+       1
+      ],
+      [
+       "string",
+       6,
+       1
+      ],
+      [
+       "dot",
+       8,
+       1
+      ],
+      [
+       "mouse",
+       2,
+       1
+      ],
+      [
+       "wedge",
+       1,
+       1
+      ]
+     ],
+     "noise": 5,
+     "ticks": 13
+    }
+   ],
+   "shortestFailingExamples": {
+    "stuck": [],
+    "woke": [
+     [
+      "rampL",
+      6,
+      1
+     ],
+     [
+      "mouse",
+      6,
+      1
+     ]
+    ]
+   },
+   "deterministic": true,
+   "seconds": 2.2,
+   "parMatchesSolver": true
   }
  ]
 }

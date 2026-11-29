@@ -45,6 +45,7 @@ function solveLevel(index) {
     arrangementsTried: tried, capped, cap: CAP, allArrangementsUpToPieces: completeUpTo,
     wins, failing: { woke: results.woke, stuck: results.stuck, timeout: results.timeout },
     minimumPiecesToWin: Math.min(99, ...Object.values(routes).map((r) => r.minPieces)),
+    par: LEVEL_LIST[index].par,
     distinctRoutes: Object.values(routes).sort((a, b) => a.minPieces - b.minPieces || b.count - a.count),
     shortestFailingExamples: minFail,
   };
@@ -70,7 +71,10 @@ for (const i of levels) {
   r.deterministic = determinism(i);
   r.seconds = Math.round((Date.now() - t0) / 100) / 10;
   out.levels.push(r);
-  console.log(`house ${i + 1} (${r.id}): tried ${r.arrangementsTried}${r.capped ? ' (CAPPED, complete up to ' + r.allArrangementsUpToPieces + ' pieces)' : ' (all)'}, wins ${r.wins}, routes ${r.distinctRoutes.length}, min pieces ${r.minimumPiecesToWin}, failing woke ${r.failing.woke} stuck ${r.failing.stuck} timeout ${r.failing.timeout}, deterministic ${r.deterministic}, ${r.seconds}s`);
+  r.parMatchesSolver = r.par === r.minimumPiecesToWin;
+  if (!r.parMatchesSolver) out.parMismatch = true;
+  console.log(`house ${i + 1} (${r.id}): tried ${r.arrangementsTried}${r.capped ? ' (CAPPED, complete up to ' + r.allArrangementsUpToPieces + ' pieces)' : ' (all)'}, wins ${r.wins}, routes ${r.distinctRoutes.length}, min pieces ${r.minimumPiecesToWin} (par ${r.par}${r.parMatchesSolver ? '' : ' MISMATCH'}), failing woke ${r.failing.woke} stuck ${r.failing.stuck} timeout ${r.failing.timeout}, deterministic ${r.deterministic}, ${r.seconds}s`);
   for (const rt of r.distinctRoutes) console.log(`   ${rt.route}  x${rt.count}  min ${rt.minPieces}  noise ${rt.noise}  e.g. ${JSON.stringify(rt.example)}`);
 }
+if (out.parMismatch) process.exitCode = 1;
 if (onlyLevel === null) writeFileSync(fileURLToPath(new URL('./solver-results.json', import.meta.url)), JSON.stringify(out, null, 1));

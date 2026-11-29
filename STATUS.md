@@ -1,6 +1,34 @@
-# STATUS (Milestone 2 + teaching pass)
+# STATUS (Milestone 3: content and depth)
 
-## Teaching pass
+Spec: MILESTONE-3.md. Scope: DECISIONS.md 20 to 23.
+
+## Done
+- MILESTONE-3.md written first: the wedge rule, 12 bot-verifiable items, 5 for Michael and the kids.
+- Door wedge (new part `wedge`, pure engine, plain data). Goes beside any door (open or closed). Anything rolling into its cell stops softly (`wedgeStop`, noise 0). A wedged closed door stays shut: the dog and the grown-up rattle it once (`rattle`, noise 1) and wait; a string tied to it rattles instead of opening it. Route tags gain ` wedge`. Habit bubble `wedge` (left: a ball stops softly at a wedge; right: the dog pushes a wedged door, which only shakes), a tour stop over the door nearest the jar, and a ghost reaction for every wedge spot. Sounds: a soft stop and a rattle.
+- House 5, the crooked house (`crookedhouse`, 10x2, budget 5, par 3): the jar leans towards the dog and the shut nursery door; without the wedge the cookie thuds there and the baby cries. Every win uses the wedge; lures: red dot or toy mouse; doors: creak or string. Interference: a wedge on the kids' door locks the grown-up and the dog out.
+- House 6, the tower house (`towerhouse`, 12x2, budget 5, par 3): the kids sleep upstairs (the dog carries the cookie up); a string opens the shut kitchen door; a wedge by the open nursery door holds a fast cookie; the mouse is a second item. Interference: a wedge on the kitchen door beats the string; a wedge stops the mouse before the jar.
+- Par: `par` in every level's data (1, 2, 3, 3, 3, 3), equal to the solver minimum (checked by the solver and, for houses 1, 2, 5 and 6, exhaustively below par in the smoke test). Second (blue) star on the picker (empty slot plus par dots until earned) and on the win screen (pips for pieces used: blue up to par, red beyond). Save is `{v: 3, solved, par}`; v2 saves and 3-entry arrays load (no par stars until earned).
+- Picker: players card plus six houses in two rows of three.
+- `explain()` adds `doorWedged` (dog or string blocked by a wedged door), `wedgeStopped` (the wedge stopped the cookie where nobody fetches it, or the ball/mouse meant for the jar) and `wedgeRattle` (a rattle tipped the meter), all with the `wedge` bubble. `levelList()` entries gain `par`; `PART_TYPES` gains `wedge`; no other API change.
+- Tests:
+  - Smoke (`node test/smoke.test.mjs`): PASS. Adds wedge placement spots, soft stop with zero noise, wedged door never opened (dog rattles once and waits; string rattles), interference in both houses, the three new explain reasons, listed solutions win in houses 5 and 6 (100 identical hashes each), at least 2 route tags and a wedge route per new house, empty houses fail, hints legal, par values and no win below par, wedge tour/reaction, older tours unchanged, 60 random wedge setups deterministic.
+  - Solver (`node test/solver.mjs all 2000000`, exit 0): littlehouse 41 (all) / 4 wins; cottage 7,953 (all) / 161; tall house 795,004 (all) / 633; big house 2,000,000 (CAPPED, complete up to 4 of 6 pieces) / 1,948 (all identical to before); crooked house 29,225 (all) / 91 wins, 4 routes, failing woke 9,244, stuck 18,919, timeout 971; tower house 37,577 (all) / 88 wins, 3 routes, failing woke 2,704, stuck 34,785. Deterministic in all six; par matches the minimum in all six.
+  - Browser (`node test/browser-check.mjs`, keyboard only, 1920x1080 DSF 1): 59/59 steps, 0 console errors, 0 page errors. New: six houses on the picker, par stars for houses won in par, house 5 tour reaches the wedge bubble, wedge ghost bubble, house 5 won with the wedge in 3 pieces (par star, `winPar {n:3, used:3, got:true}`), v3 save string, house 6 won in par, v2-save migration. All earlier flows still pass.
+- Screenshots looked at: picker.png, wedge-bubble.png, house5-build.png, par-win.png, house6-run.png (plus the earlier set, retaken). Fixed after looking: the rattle in the wedge bubble was drawn as a ring burst that looked like a wheel (now short shake marks); the wedge piece was small in the house (enlarged); the par pips on the win screen touched (spaced out).
+
+## Skipped
+- No other new parts, creatures or teaching changes; no names or customisation UI.
+- House 5 has no route without the wedge (by design: it introduces the wedge); house 6's par route does not need the wedge.
+- Par is not shown during building (only on the picker and the win screen).
+- Git and publishing.
+
+## Unverified
+- Whether the wedge bubble alone teaches "holds the door still, stops things softly" to a 4 to 7 year old.
+- Difficulty feel of houses 5 and 6 after the big house, and whether the blue star motivates replay.
+- Six-card picker and the wedge's size read from a sofa (checked only on 1920x1080 screenshots).
+- The rattle and soft-stop sounds (headless only; nobody listened).
+
+# Teaching pass status (unchanged history)
 
 ### Done
 - Teaching house (`littlehouse`, house 1 of 4, budget 4, tray: one ramp and one red dot, no baby). The dot by the jar alone wins: the cat chases it and tips the jar, the cookie rolls to rest beside the dog, the dog carries it through two open doors to the kids' bed. The other 11 single placements all stick (solver: 41 arrangements, 4 wins, all needing the dot by the jar). The cottage, tall house and big house are now houses 2 to 4; their rules and outcomes are untouched.

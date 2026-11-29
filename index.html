@@ -22,6 +22,8 @@ let prev = null, screen = 'title', beat = null, screenT = 0, tickAcc = 0, histor
 let buttonDown = false, holdStart = 0, speed = 1, lastSnore = 0, afterPlayers = 'picker';
 const fails = HOUSES.map(() => 0);
 let solved = HOUSES.map(() => false);
+let parSolved = HOUSES.map(() => false); // the second star: solved in par pieces or fewer
+let winPar = null; // {n, used, got} for the win screen
 const OLD_ORDER = ['cottage', 'tallhouse', 'bighouse']; // Milestone 2 saved a 3-entry array in this order
 try {
   const saved = JSON.parse(localStorage.getItem(CONFIG.storageKey) || 'null');
@@ -29,13 +31,15 @@ try {
   if (Array.isArray(saved)) saved.forEach((v, i) => { if (v && OLD_ORDER[i]) byId[OLD_ORDER[i]] = true; });
   else if (saved && saved.solved && typeof saved.solved === 'object') Object.assign(byId, saved.solved);
   solved = HOUSES.map((h) => byId[h.id] === true);
+  const parById = saved && !Array.isArray(saved) && saved.par && typeof saved.par === 'object' ? saved.par : {}; // v2 saves have no par: no second stars yet
+  parSolved = HOUSES.map((h) => parById[h.id] === true && byId[h.id] === true);
 } catch (e) { /* storage blocked or unreadable: session only */ }
 let seen = { intro: {}, habits: {} };
 try { const sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); if (sv && sv.intro && sv.habits) seen = sv; } catch (e) { /* session only */ }
 let tour = [], tourIdx = 0, tourT = 0, lastExplain = null, ghost = null, ghostT = 0;
 const ui = { mode: 'tray', tray: 0, trayList: trayFor(state), cells: [], cellIdx: 0, sel: null, hold: 0, holdKind: '', muted: false, full: false };
 
-function saveSolved() { const o = { v: 2, solved: {} }; HOUSES.forEach((h, i) => { if (solved[i]) o.solved[h.id] = true; }); try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(o)); } catch (e) { /* session only */ } }
+function saveSolved() { const o = { v: 3, solved: {}, par: {} }; HOUSES.forEach((h, i) => { if (solved[i]) o.solved[h.id] = true; if (parSolved[i]) o.par[h.id] = true; }); try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(o)); } catch (e) { /* session only */ } }
 function saveSeen() { try { localStorage.setItem(CONFIG.seenKey, JSON.stringify(seen)); } catch (e) { /* session only */ } }
 // The intro and the "meet the house" tour. First visit: the goal, then only habits not toured
 // before. The help slot replays everything.
@@ -187,7 +191,11 @@ function frame(now) {
     while (tickAcc >= ms && state.phase === 'run') { tickAcc -= ms; advance(); }
     alpha = Math.min(1, tickAcc / ms);
     if (state.phase === 'done' && alpha >= 1) {
-      if (state.result === 'win') { solved[house] = true; fails[house] = 0; saveSolved(); play('win'); setScreen('win'); }
+      if (state.result === 'win') {
+        const n = HOUSES[house].par, used = state.parts.length;
+        winPar = { n, used, got: used <= n };
+        solved[house] = true; if (winPar.got) parSolved[house] = true; fails[house] = 0; saveSolved(); play('win'); setScreen('win');
+      }
       else { beat = state.result === 'woke' ? 'woke' : 'shrug'; lastExplain = explain(state); play(beat === 'woke' ? 'gasp' : 'thud'); setScreen('beat'); }
     }
   } else if (screen === 'intro') {
@@ -205,7 +213,7 @@ function frame(now) {
   ambience(true, screen === 'run' || screen === 'beat' ? 0.35 : 1);
   const ex = lastExplain && (screen === 'beat' || (screen === 'build' && lastExplain.parts === state.parts.length)) ? lastExplain : null;
   const stop = screen === 'tour' ? tour[tourIdx] : null;
-  render(ctx, { screen, state, prev, alpha, ui, time: now, beat, w: cv.width, h: cv.height, players, playersSel, pickerSel, solved, hint: currentHint(), since: now - screenT, snap,
+  render(ctx, { screen, state, prev, alpha, ui, time: now, beat, w: cv.width, h: cv.height, players, playersSel, pickerSel, solved, parSolved, par: screen === 'win' ? winPar : null, hint: currentHint(), since: now - screenT, snap,
     explain: ex, stop, stops: tour, stopIdx: tourIdx, stopSince: now - tourT, ghostBubble: screen === 'build' ? ghost : null, ghostSince: now - ghostT });
   snap = false;
   requestAnimationFrame(frame);
@@ -218,7 +226,7 @@ window.__game = {
   get beat() { return beat; },
   get players() { return players; },
   get playersSel() { return playersSel; },
-  get pickerSel() { return pickerSel; }, // 0 = players card, 1..4 = houses
+  get pickerSel() { return pickerSel; }, // 0 = players card, 1..6 = houses
   get tour() { return tour.map((st) => st.bubble); }, // habits in the current intro/tour
   get tourStop() { return screen === 'tour' && tour[tourIdx] ? tour[tourIdx].bubble : null; },
   get explain() { return lastExplain; }, // why the last run failed (engine explain())
@@ -226,6 +234,8 @@ window.__game = {
   get house() { return house; },
   get houses() { return HOUSES; },
   get solved() { return solved.slice(); },
+  get par() { return parSolved.slice(); }, // second stars (solved in par pieces or fewer)
+  get winPar() { return screen === 'win' ? winPar : null; }, // {n: par, used: pieces, got} on the win screen
   get fails() { return fails.slice(); },
   get hint() { return currentHint(); },
   get camera() { return cameraOf(); },
