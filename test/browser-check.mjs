@@ -1,8 +1,13 @@
-// Keyboard-only playthrough in Playwright Chromium at 1920x1080 with screenshots into shots/.
+// Keyboard-only playthrough in Playwright Chromium with screenshots into shots/. The whole loop runs twice,
+// at 1920x1080 and at 1280x720 (Milestone 4), and on every screen checks that each HUD rectangle the renderer
+// reports (text, controls, the built house) lies inside the 5% TV-safe margin.
 // title -> 3 players -> house 1 (teaching): intro, tour bubble, ghost bubble, win with the dot alone ->
-// house 2 win -> house 3: fail (explained), take back, retry, win -> house 4: win -> picker with 6 houses ->
-// house 5: wedge tour bubble, wedge ghost bubble, win with the wedge in par pieces (par star) -> house 6 win -> help replay.
-// Then a stuck run with its explanation, hint after one fail, save migration, a gamepad check. Prints a JSON report; exits 1 on any failure.
+// house 2 win -> house 3: fail (explained), take back, retry, win -> house 4: win -> picker with 8 houses ->
+// house 5: wedge tour bubble, wedge ghost bubble, win with the wedge in par pieces (par star) -> house 6 win ->
+// house 7: lift tour bubble, basket ghost bubble, win with the basket in par -> house 8 win -> the ending (skipped) ->
+// picker with every star -> help replay -> settings (volume, reset needs a hold) -> attract mode (any input leaves).
+// Then (1920 only) a stuck run with its explanation, hint after one fail, save migrations (array, v2, v3), a gamepad check.
+// Prints a JSON report; exits 1 on any failure.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -28,10 +33,11 @@ const url = `http://127.0.0.1:${server.address().port}/`;
 const out = { errors: [], steps: [] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const browser = await chromium.launch();
-const ok = (name, cond, extra) => { out.steps.push({ name, ok: !!cond, ...(extra || {}) }); if (!cond) out.failed = true; };
+const ok = (name, cond, extra) => { name += VP.tag ? ' @' + VP.width + 'x' + VP.height : ''; out.steps.push({ name, ok: !!cond, ...(extra || {}) }); if (!cond) out.failed = true; };
 
+let VP = { width: 1920, height: 1080, tag: '' };
 async function newPage(init) {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width: VP.width, height: VP.height }, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   page.on('console', (m) => { if (m.type() === 'error') out.errors.push('console: ' + m.text()); });
   page.on('pageerror', (e) => out.errors.push('page: ' + e.message));
@@ -39,7 +45,7 @@ async function newPage(init) {
   await page.goto(url); await page.waitForFunction(() => window.__game);
   return page;
 }
-const G = (p, f) => p.evaluate(f);
+const G = (p, f, arg) => p.evaluate(f, arg);
 async function waitScreen(p, s, ms = 60000) { await p.waitForFunction((s) => window.__game.screen === s, s, { timeout: ms }); }
 async function key(p, k) { await p.keyboard.press(k); await sleep(40); }
 async function trayTo(p, kind) {
@@ -64,40 +70,65 @@ async function holdGo(p) {
   await p.keyboard.down('Enter'); await sleep(1250); await p.keyboard.up('Enter');
   return tapped;
 }
-const shot = (p, name) => p.screenshot({ path: join(root, 'shots', name) });
+const shot = (p, name) => ((VP.tag ? !name.endsWith('-720.png') : name.endsWith('-720.png')) ? null : p.screenshot({ path: join(root, 'shots', name) })); // the full set at 1920; picker-720 at 1280
+// TV-safe margin: every HUD rectangle drawn last frame lies inside SAFE (logical 960x540 units)
+const safeSeen = {};
+async function safe(p, label) {
+  await sleep(120);
+  const r = await G(p, () => { const g = window.__game, s = g.safe; const hud = g.hud; return { screen: g.screen, n: hud.length, canvas: g.canvas, bad: hud.filter((q) => q.x < s.x0 - 0.5 || q.y < s.y0 - 0.5 || q.x + q.w > s.x1 + 0.5 || q.y + q.h > s.y1 + 0.5) }; });
+  safeSeen[r.screen] = true;
+  ok('inside the TV-safe margin: ' + label + ' (' + r.screen + ')', r.n > 0 && r.bad.length === 0 && r.canvas.w === VP.width, { n: r.n, canvas: r.canvas, bad: r.bad.slice(0, 4) });
+}
+
 
 const enterHouse = async (pg, expectIntro = true) => {
   await key(pg, 'Enter');
   if (expectIntro) { await waitScreen(pg, 'intro', 5000); await sleep(150); await key(pg, 'Enter'); }
   await waitScreen(pg, 'build', 5000);
 };
+const goTo = async (p, sel) => { for (let i = 0; i < 12 && (await G(p, () => window.__game.pickerSel)) !== sel; i++) await key(p, 'ArrowRight'); };
+
+async function mainLoop() {
 const p = await newPage();
+const fast = VP.tag ? 2 : 1; // the 1280x720 pass runs the presentation a little faster
 await sleep(800); await shot(p, 'title.png');
 ok('starts on title', (await G(p, () => window.__game.screen)) === 'title');
+await safe(p, 'title');
 await key(p, 'Enter'); await waitScreen(p, 'players');
 await key(p, 'ArrowRight'); // 2 -> 3 players
+await safe(p, 'players');
 await key(p, 'Enter'); await waitScreen(p, 'picker');
 ok('three players chosen', (await G(p, () => window.__game.players)) === 3);
-ok('picker shows six houses, starts on house 1', (await G(p, () => window.__game.houses.length)) === 6 && (await G(p, () => window.__game.pickerSel)) === 1);
+ok('picker shows eight houses, starts on house 1', (await G(p, () => window.__game.houses.length)) === 8 && (await G(p, () => window.__game.pickerSel)) === 1);
+const pk = await G(p, () => window.__game.hud.map((q) => q.k));
+ok('picker draws the progress strip, players and settings cards and 8 house cards', pk.includes('progress') && pk.filter((k) => k === 'card').length === 10, { kinds: pk.join() });
+await safe(p, 'picker');
 
 // house 1 (teaching house): the goal intro, the tour, then the red dot alone wins
 await key(p, 'Enter'); await waitScreen(p, 'intro', 5000);
 ok('intro shows on first entering a house', (await G(p, () => window.__game.tour.join())) === 'cat,dog,meter');
+await safe(p, 'intro');
 await sleep(4700); await shot(p, 'intro.png');
 await waitScreen(p, 'tour', 5000); await sleep(1500);
 ok('tour plays the cat habit bubble first', (await G(p, () => window.__game.tourStop)) === 'cat');
+await safe(p, 'tour');
 await shot(p, 'bubble.png');
 await key(p, 'Enter'); await waitScreen(p, 'build', 3000);
 ok('button skips the tour into building', (await G(p, () => window.__game.screen)) === 'build');
+await G(p, (f) => { window.__game.speed = f; }, fast);
+await safe(p, 'build tray');
 await trayTo(p, 'dot'); await key(p, 'Enter');
 for (let i = 0; i < 20 && (await G(p, () => { const u = window.__game.ui; const c = u.cells[u.cellIdx]; return c ? c.x : -1; })) !== 0; i++) await key(p, 'ArrowRight');
 await sleep(1300);
 ok('dot ghost seen by the cat shows the cat bubble', (await G(p, () => window.__game.bubble)) === 'cat');
 await shot(p, 'house1-teach.png');
+await key(p, 'ArrowLeft'); await safe(p, 'build back spot'); await key(p, 'ArrowRight');
 await key(p, 'Enter');
 ok('teaching house: one piece placed', (await G(p, () => window.__game.state.parts.length)) === 1);
 await holdGo(p);
+await waitScreen(p, 'run', 5000); await sleep(600); await safe(p, 'run');
 await waitScreen(p, 'win'); await sleep(1500);
+await safe(p, 'win');
 ok('house 1 won with the red dot alone', (await G(p, () => window.__game.solved[0])) === true);
 await key(p, 'Enter'); await waitScreen(p, 'picker'); await sleep(600);
 ok('picker moved to house 2', (await G(p, () => window.__game.pickerSel)) === 2);
@@ -124,8 +155,9 @@ await holdGo(p);
 await waitScreen(p, 'beat'); await sleep(1100);
 const ex3 = await G(p, () => window.__game.explain);
 ok('house 3 first run wakes the grown-up, explained', (await G(p, () => window.__game.beat)) === 'woke' && ex3 && ex3.result === 'woke', { reason: ex3 && ex3.reason, bubble: ex3 && ex3.bubble });
+await safe(p, 'fail beat');
 await shot(p, 'fail-beat.png');
-await waitScreen(p, 'rewind', 10000); await waitScreen(p, 'build', 10000); await sleep(300);
+await waitScreen(p, 'rewind', 10000); await sleep(150); await safe(p, 'rewind'); await waitScreen(p, 'build', 10000); await sleep(300);
 const f = await G(p, () => ({ fails: window.__game.fails[2], lf: window.__game.state.lastFailure && window.__game.state.lastFailure.result, parts: window.__game.state.parts.length }));
 ok('machine stays as built, failure marked', f.fails === 1 && f.lf === 'woke' && f.parts === 3, f);
 await trayTo(p, 'undo'); await key(p, 'Enter');
@@ -150,13 +182,12 @@ await shot(p, 'house4-run.png');
 await waitScreen(p, 'win'); await sleep(1600);
 ok('house 4 won', (await G(p, () => window.__game.solved[3])) === true);
 await shot(p, 'win.png');
-ok('tall house won with 4 pieces (par 3): no second star', (await G(p, () => window.__game.par.join())) === 'true,true,false,true,false,false');
+ok('tall house won with 4 pieces (par 3): no second star', (await G(p, () => window.__game.par.join())) === 'true,true,false,true,false,false,false,false');
 
-// the picker now shows six houses (two rows of three), four solved, three with the par star
+// house 5 (crooked house): the tour acts out the wedge habit
 await key(p, 'Enter'); await waitScreen(p, 'picker'); await sleep(700);
 ok('picker moved to house 5', (await G(p, () => window.__game.pickerSel)) === 5);
 await shot(p, 'picker.png');
-// house 5 (crooked house): the tour acts out the new wedge habit
 await key(p, 'Enter'); await waitScreen(p, 'intro', 5000);
 const t5 = await G(p, () => window.__game.tour);
 ok('house 5 tour includes the wedge habit', t5.includes('wedge'), { tour: t5.join() });
@@ -165,7 +196,7 @@ await p.waitForFunction(() => window.__game.tourStop === 'wedge', null, { timeou
 await G(p, () => { window.__game.speed = 1; }); await sleep(1500);
 ok('tour shows the wedge bubble', (await G(p, () => window.__game.tourStop)) === 'wedge');
 await shot(p, 'wedge-bubble.png');
-await key(p, 'Enter'); await waitScreen(p, 'build', 3000);
+await key(p, 'Enter'); await waitScreen(p, 'build', 3000); await G(p, (f) => { window.__game.speed = f; }, fast);
 await place(p, 'dot', 2, 1); await place(p, 'rampR', 5, 1);
 await trayTo(p, 'wedge'); await key(p, 'Enter');
 for (let i = 0; i < 20 && (await G(p, () => { const u = window.__game.ui; const c = u.cells[u.cellIdx]; return c ? c.x : -1; })) !== 6; i++) await key(p, 'ArrowRight');
@@ -179,9 +210,10 @@ await waitScreen(p, 'win'); await sleep(2200);
 const wp = await G(p, () => window.__game.winPar);
 ok('house 5 won with the wedge in par pieces: par star on the win screen', (await G(p, () => window.__game.solved[4])) && wp && wp.got === true && wp.n === 3 && wp.used === 3, wp);
 ok('wedge stopped the cookie quietly in the run', (await G(p, () => window.__game.state.events.some((e) => e.type === 'wedgeStop' && e.who === 'cookie'))));
+await safe(p, 'win with the par star');
 await shot(p, 'par-win.png');
 const stored = await G(p, () => localStorage.getItem('midnight-snack-solved'));
-ok('solved houses and par stars stored by id', stored === '{"v":3,"solved":{"littlehouse":true,"cottage":true,"tallhouse":true,"bighouse":true,"crookedhouse":true},"par":{"littlehouse":true,"cottage":true,"bighouse":true,"crookedhouse":true}}', { stored });
+ok('solved houses and par stars stored by id (v4)', stored === '{"v":4,"solved":{"littlehouse":true,"cottage":true,"tallhouse":true,"bighouse":true,"crookedhouse":true},"par":{"littlehouse":true,"cottage":true,"bighouse":true,"crookedhouse":true},"volume":4}', { stored });
 // house 6 (tower house): the string opens the kitchen door, the dog carries the cookie upstairs
 await key(p, 'Enter'); await waitScreen(p, 'picker');
 ok('picker moved to house 6', (await G(p, () => window.__game.pickerSel)) === 6);
@@ -194,12 +226,142 @@ await sleep(900);
 await shot(p, 'house6-run.png');
 await waitScreen(p, 'win', 60000); await sleep(1500);
 ok('house 6 won in par (3 pieces)', (await G(p, () => window.__game.solved[5])) === true && (await G(p, () => window.__game.par[5])) === true);
-// the help slot replays the intro and the whole tour
-await key(p, 'Enter'); await waitScreen(p, 'picker'); await enterHouse(p, false);
+
+// house 7 (mill house, Milestone 4): the tour acts out the basket lift; the basket hoists the cookie upstairs
+await key(p, 'Enter'); await waitScreen(p, 'picker');
+ok('picker moved to house 7', (await G(p, () => window.__game.pickerSel)) === 7);
+await key(p, 'Enter'); await waitScreen(p, 'intro', 5000);
+const t7 = await G(p, () => window.__game.tour);
+ok('house 7 tour includes the new lift habit', t7.includes('lift'), { tour: t7.join() });
+await G(p, () => { window.__game.speed = 4; });
+await p.waitForFunction(() => window.__game.tourStop === 'lift', null, { timeout: 30000 });
+await G(p, () => { window.__game.speed = 1; }); await sleep(1700);
+ok('tour shows the lift bubble', (await G(p, () => window.__game.tourStop)) === 'lift');
+await shot(p, 'lift-bubble.png');
+await key(p, 'Enter'); await waitScreen(p, 'build', 3000); await G(p, (f) => { window.__game.speed = f; }, fast);
+ok('house 7 tray has the basket', (await G(p, () => window.__game.ui.trayList)).includes('basket'));
+await place(p, 'dot', 6, 1); await place(p, 'rampL', 7, 1);
+await trayTo(p, 'basket'); await key(p, 'Enter');
+for (let i = 0; i < 20 && (await G(p, () => { const u = window.__game.ui; const c = u.cells[u.cellIdx]; return c ? c.x : -1; })) !== 4; i++) await key(p, 'ArrowRight');
+await sleep(1300);
+ok('basket ghost shows the lift bubble', (await G(p, () => window.__game.bubble)) === 'lift');
+await safe(p, 'build with the basket ghost');
+await shot(p, 'house7-build.png');
+await key(p, 'Enter');
+ok('basket placed', (await G(p, () => window.__game.state.parts.map((q) => q.type + q.x).join())) === 'dot6,rampL7,basket4');
+await holdGo(p);
+await waitScreen(p, 'run');
+await p.waitForFunction(() => window.__game.state.events.some((e) => e.type === 'lift' && e.who === 'cookie'), null, { timeout: 30000 });
+await waitScreen(p, 'win', 60000); await sleep(2000);
+const wp7 = await G(p, () => window.__game.winPar);
+ok('house 7 won with the basket lift in par (3 pieces)', (await G(p, () => window.__game.solved[6])) && wp7 && wp7.got && wp7.n === 3, wp7);
+
+// house 8 (moon house, the finale): string + basket, then the ending plays by itself; the button skips it
+await key(p, 'Enter'); await waitScreen(p, 'picker');
+ok('picker moved to house 8', (await G(p, () => window.__game.pickerSel)) === 8);
+await enterHouse(p);
+ok('house 8 opened', (await G(p, () => window.__game.house)) === 7);
+await place(p, 'dot', 8, 1); await place(p, 'rampL', 7, 1); await place(p, 'string', 6, 1); await place(p, 'basket', 4, 1);
+await holdGo(p);
+await waitScreen(p, 'run');
+await G(p, () => { window.__game.speed = 1; });
+await p.waitForFunction(() => window.__game.state.events.some((e) => e.type === 'stringPull'), null, { timeout: 30000 });
+await sleep(700);
+await shot(p, 'house8-run.png');
+await G(p, (f) => { window.__game.speed = f; }, fast);
+await waitScreen(p, 'win', 60000); await sleep(1500);
+ok('house 8 won in par (4 pieces)', (await G(p, () => window.__game.solved[7])) && (await G(p, () => window.__game.par[7])));
+await waitScreen(p, 'ending', 10000);
+ok('the ending starts by itself after the last win', (await G(p, () => window.__game.screen)) === 'ending');
+await G(p, () => { window.__game.speed = 1; });
+await key(p, 'Enter'); await sleep(100);
+ok('a press in the first moment does not skip the ending (guard)', (await G(p, () => window.__game.screen)) === 'ending');
+await sleep(5600);
+await safe(p, 'ending');
+await shot(p, 'ending.png');
+await key(p, 'Enter'); await waitScreen(p, 'picker', 3000);
+ok('the button skips the ending to the picker', (await G(p, () => window.__game.screen)) === 'picker');
+await G(p, (f) => { window.__game.speed = f; }, fast);
+await sleep(600);
+const prog = await G(p, () => ({ s: window.__game.solved.filter(Boolean).length, b: window.__game.par.filter(Boolean).length }));
+ok('picker progress: 8 of 8 gold stars, 7 of 8 blue', prog.s === 8 && prog.b === 7, prog);
+await safe(p, 'picker with every gold star');
+await shot(p, 'picker8.png'); await shot(p, 'picker-720.png');
+
+// the help slot replays the intro and the whole tour (house 1, all solved)
+await enterHouse(p, false);
 await trayTo(p, 'help'); await key(p, 'Enter');
 ok('help slot replays the intro with every habit', (await G(p, () => window.__game.screen)) === 'intro' && (await G(p, () => window.__game.tour.length)) === 3);
 await key(p, 'Enter'); await waitScreen(p, 'build', 3000);
+await trayTo(p, 'home'); await p.keyboard.down('Enter'); await sleep(1250); await p.keyboard.up('Enter'); await waitScreen(p, 'picker', 3000);
+
+// settings card: louder / quieter (bars), reset progress needs a 1-second hold, back
+await goTo(p, 9);
+ok('settings card is after the eight houses', (await G(p, () => window.__game.pickerSel)) === 9);
+await key(p, 'Enter'); await waitScreen(p, 'settings', 3000);
+ok('settings opens on quieter', (await G(p, () => window.__game.settingsSel)) === 'quieter');
+await key(p, 'ArrowRight'); await key(p, 'Enter'); await sleep(200);
+ok('louder: volume 5, audio follows, saved', (await G(p, () => window.__game.volume)) === 5 && (await G(p, () => window.__game.audioVolume)) === 5 && JSON.parse(await G(p, () => localStorage.getItem('midnight-snack-solved'))).volume === 5);
+await key(p, 'Enter'); ok('volume stops at 5', (await G(p, () => window.__game.volume)) === 5);
+await key(p, 'ArrowLeft'); await key(p, 'Enter'); await key(p, 'Enter'); await sleep(200);
+ok('quieter twice: volume 3', (await G(p, () => window.__game.volume)) === 3 && (await G(p, () => window.__game.audioVolume)) === 3);
+await key(p, 'ArrowRight'); await key(p, 'ArrowRight');
+ok('reset slot selected', (await G(p, () => window.__game.settingsSel)) === 'reset');
+await safe(p, 'settings');
+await p.keyboard.down('Enter'); await sleep(400);
+const hold = await G(p, () => window.__game.resetHold);
+await shot(p, 'settings.png');
+await p.keyboard.up('Enter'); await sleep(200);
+ok('a short press on reset fills the ring but resets nothing', hold > 0.2 && hold < 0.9 && (await G(p, () => window.__game.solved.filter(Boolean).length)) === 8, { hold });
+await p.keyboard.down('Enter'); await sleep(1300); await p.keyboard.up('Enter'); await sleep(200);
+const rs = await G(p, () => ({ s: window.__game.solved.filter(Boolean).length, b: window.__game.par.filter(Boolean).length, store: JSON.parse(localStorage.getItem('midnight-snack-solved')), seen: JSON.parse(localStorage.getItem('midnight-snack-seen')) }));
+ok('holding reset clears stars, par stars and seen intros; keeps the volume', rs.s === 0 && rs.b === 0 && Object.keys(rs.store.solved).length === 0 && Object.keys(rs.store.par).length === 0 && rs.store.volume === 3 && Object.keys(rs.seen.intro).length === 0, rs);
+await key(p, 'ArrowRight'); await key(p, 'Enter'); await waitScreen(p, 'picker', 3000);
+ok('back returns to the picker on the settings card', (await G(p, () => window.__game.pickerSel)) === 9);
+await sleep(400);
+const prog0 = await G(p, () => window.__game.hud.filter((q) => q.k === 'progress').length);
+ok('picker after reset: progress strip still drawn, no stars', prog0 === 1 && (await G(p, () => window.__game.solved.join())) === 'false,false,false,false,false,false,false,false');
+await key(p, 'ArrowRight'); await key(p, 'Enter'); await waitScreen(p, 'players', 3000);
+ok('players card is after settings (wraps round)', (await G(p, () => window.__game.screen)) === 'players');
 await p.context().close();
+
+// attract mode: the title left alone plays a demo; any input (left, right or the button) returns to the title
+const a = await newPage();
+await G(a, () => { window.__game.speed = 5; }); // 25 s of idle -> 5 s
+await waitScreen(a, 'attract', 15000);
+ok('attract mode starts when the title is left alone', (await G(a, () => window.__game.screen)) === 'attract');
+await a.waitForFunction(() => window.__game.attract && window.__game.attract.phase !== 'build', null, { timeout: 15000 });
+const at = await G(a, () => ({ a: window.__game.attract, parts: window.__game.state.parts.length }));
+ok('the demo builds a known solution, then runs it', at.parts >= 1 && at.parts === at.a.pieces, at);
+await safe(a, 'attract');
+await shot(a, 'attract.png');
+await key(a, 'ArrowLeft'); await sleep(150);
+ok('left leaves the attract mode to the title', (await G(a, () => window.__game.screen)) === 'title');
+await waitScreen(a, 'attract', 15000);
+await key(a, 'Enter'); await sleep(300);
+ok('the button leaves the attract mode to the title (and starts nothing)', (await G(a, () => window.__game.screen)) === 'title');
+await key(a, 'Enter'); await sleep(150);
+ok('the next press starts the game as usual', (await G(a, () => window.__game.screen)) === 'players');
+await a.context().close();
+
+// a Milestone 3 save (v3) migrates to v4 without losing a star
+const v3 = await newPage(() => { try { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('midnight-snack-solved', '{"v":3,"solved":{"littlehouse":true,"crookedhouse":true,"towerhouse":true},"par":{"littlehouse":true,"towerhouse":true}}'); } } catch (e) {} });
+await v3.reload(); await v3.waitForFunction(() => window.__game);
+ok('v3 save loads: stars and par stars kept', (await G(v3, () => window.__game.solved.join())) === 'true,false,false,false,true,true,false,false' && (await G(v3, () => window.__game.par.join())) === 'true,false,false,false,false,true,false,false');
+await key(v3, 'Enter'); await key(v3, 'Enter'); await waitScreen(v3, 'picker');
+await goTo(v3, 9); await key(v3, 'Enter'); await waitScreen(v3, 'settings'); await key(v3, 'Enter'); await sleep(200);
+ok('the next save writes v4 with the same stars', (await G(v3, () => localStorage.getItem('midnight-snack-solved'))) === '{"v":4,"solved":{"littlehouse":true,"crookedhouse":true,"towerhouse":true},"par":{"littlehouse":true,"towerhouse":true},"volume":3}');
+await v3.reload(); await v3.waitForFunction(() => window.__game);
+ok('v4 save reloads with the volume', (await G(v3, () => window.__game.volume)) === 3 && (await G(v3, () => window.__game.par[5])) === true);
+await v3.context().close();
+for (const s of ['title', 'players', 'picker', 'intro', 'tour', 'build', 'run', 'beat', 'rewind', 'win', 'ending', 'settings', 'attract']) ok('safe margin checked on screen ' + s, safeSeen[s]);
+}
+
+await mainLoop();
+VP = { width: 1280, height: 720, tag: '-720' };
+for (const k of Object.keys(safeSeen)) delete safeSeen[k];
+await mainLoop();
+VP = { width: 1920, height: 1080, tag: '' };
 
 // a stuck run in the cottage (a lone ramp) explains itself: the cat never woke, so the jar never tipped
 const sp = await newPage();
@@ -234,12 +396,12 @@ await hp.context().close();
 // an old Milestone 2 save (3-entry array: cottage, tall, big) is migrated to house ids
 const mp = await newPage(() => { try { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('midnight-snack-solved', '[true,false,true]'); } } catch (e) {} });
 await mp.reload(); await mp.waitForFunction(() => window.__game);
-ok('old 3-entry save migrated', (await G(mp, () => window.__game.solved.join())) === 'false,true,false,true,false,false');
+ok('old 3-entry save migrated', (await G(mp, () => window.__game.solved.join())) === 'false,true,false,true,false,false,false,false');
 await mp.context().close();
 // a Milestone 2/teaching-pass save (v2, no par) still loads; no second stars yet
 const v2 = await newPage(() => { try { if (!sessionStorage.getItem('x')) { sessionStorage.setItem('x', '1'); localStorage.setItem('midnight-snack-solved', '{"v":2,"solved":{"littlehouse":true,"bighouse":true}}'); } } catch (e) {} });
 await v2.reload(); await v2.waitForFunction(() => window.__game);
-ok('v2 save migrated (stars kept, no par stars)', (await G(v2, () => window.__game.solved.join())) === 'true,false,false,true,false,false' && (await G(v2, () => window.__game.par.join())) === 'false,false,false,false,false,false');
+ok('v2 save migrated (stars kept, no par stars)', (await G(v2, () => window.__game.solved.join())) === 'true,false,false,true,false,false,false,false' && (await G(v2, () => window.__game.par.join())) === 'false,false,false,false,false,false,false,false');
 await v2.context().close();
 
 // gamepad: A starts from the title, d-pad moves, held A on go runs

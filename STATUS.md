@@ -1,4 +1,36 @@
-# STATUS (Milestone 3: content and depth)
+# STATUS (Milestone 4: finish and living room)
+
+Spec: MILESTONE-4.md (written first). Scope: DECISIONS.md 31 to 33.
+
+## Done
+- New part, the basket lift (`basket`, pure engine, plain data, added last to `PART_TYPES`): goes on a floor with a floor above, never under a stair head or the jar; the first item rolling in rises one floor (`lift`, noise 1) and rolls on with power 2; once only. Route tag ` lift`; `explain()` reason `liftTaken` (a ball or mouse rode it first) with the `lift` bubble; tour stop and ghost reaction. Only houses with a basket carry the new `lifted` list in their state, so the older houses' state shape is unchanged.
+- House 7, the mill house (`millhouse`, 10x2, budget 4, par 3): introduces the basket. House 8, the moon house (`moonhouse`, 12x2, budget 5, par 4, the highest): lure choice, string, basket, dog up the stairs, a ball that makes the dog creak the door first, a mouse in the crib that brings the grown-up down; a wedge on the kitchen door is the trap.
+- Wordless ending after house 8 (about 13 s; starts by itself 3.2 s after the win screen or on the button; the button skips it after a 0.6 s guard): kids share the cookie, lights go out room by room, a sleepy moon rises.
+- Settings card on the picker: quieter / louder (0 to 5 bars, scales the master gain, saved), reset progress behind a 1-second hold with a red ring (clears stars, blue stars, seen intros; keeps volume), back.
+- Attract mode: 25 s alone on the title starts a silent demo (a known solution placed piece by piece, then run, cycling houses); any input returns to the title and starts nothing.
+- TV-safe layout: HUD and the built house inside 48..912 x 27..513 (logical 960x540). The renderer reports HUD rectangles (`window.__game.hud`, text boxes captured automatically). Canvas backing store follows the window size.
+- Picker: progress strip (8 gold + 8 blue star slots), players and settings cards in a left column, 8 houses in two rows of four.
+- Save `{v: 4, solved, par, volume}`; v3, v2 and array saves migrate without losing stars.
+- Tests:
+  - Solver (`node test/solver.mjs all 2000000`, exit 0, about 4 min): the six existing houses give results identical to Milestone 3 in every field of solver-results.json (littlehouse 41 / 4 wins / 1 route; cottage 7,953 / 161 / 4; tallhouse 795,004 / 633 / 4; bighouse 2,000,000 capped / 1,948 / 7; crookedhouse 29,225 / 91 / 4; towerhouse 37,577 / 88 / 3). Mill house: 22,211 (all) / 257 wins / 4 routes, min 3 = par 3; failing woke 6,455, stuck 13,974, timeout 1,525. Moon house: 2,000,000 (capped, complete up to 6 of 9 pieces) / 2,596 wins / 5 routes, min 4 = par 4; failing woke 641,471, stuck 1,131,230, timeout 224,703. Deterministic in all eight.
+  - Smoke (`node test/smoke.test.mjs`): PASS. Adds basket placement rules, lift event and noise, once-only, ball interference with `liftTaken`, the house 7 dog route, house 8 wedge trap and grown-up route, listed solutions win (100 identical hashes), routes (lift, dog, string, creature door, mouse), par solutions, empty houses fail, hints, tour, reactions, random-setup determinism, and exhaustive "no win below par" for houses 7 and 8.
+  - Browser (`node test/browser-check.mjs`, keyboard only): 248/248 steps, 0 console errors, 0 page errors. The whole loop runs at 1920x1080 and again at 1280x720 (all 8 houses, house 7 with the basket in par, house 8 in par, the ending auto-starts, ignores an early press and is skipped, picker with 8 gold / 7 blue, help replay, settings volume and saved volume, reset tap does nothing / hold resets, attract starts and left or the button leaves it, v3 save migrates to v4); the safe-margin check passes on title, players, picker, intro, tour, build, run, beat, rewind, win, ending, settings and attract at both sizes. Then (1920) the earlier stuck-explain, hint, array/v2 migration and gamepad flows.
+  - Fix rounds: one, on the browser check only: at 1280x720 the test sped the presentation up and missed the 1.3 s tour bubble for the wedge and the lift; the bubble check now runs at normal speed in both passes (same check, not weakened).
+- Screenshots looked at: house7-build, house8-run, ending, settings, picker8, picker-720 (plus lift-bubble, attract and the retaken earlier set). Fixed after looking: two moons in the ending sky (the crescent is hidden there); the lift bubble's basket and ball were too small and the pulley was clipped.
+
+## Skipped
+- No Roku port (out of scope). No other new parts or creatures; house 8 adds no new rule.
+- The wedge is not part of any house 8 win up to 6 pieces; it is a trap there.
+- No way back from the picker to the title (the attract mode starts from the title at load). Reset does not ask twice beyond the hold.
+- Git and publishing.
+
+## Unverified
+- Whether the basket bubble teaches "whatever rolls in first goes up" without words, and whether house 8 feels hard-but-fair (2,596 wins in 2,000,000 arrangements; par 4).
+- MILESTONE-4 item 10 is NOT MET as written: house cards are 168x196 logical (Milestone 3: 212x226), about 20% smaller, to fit 10 cards inside the safe margin; star slots kept their size. Whether they read from the sofa is for Michael.
+- Real TV overscan and sofa readability at 720p and 1080p (only screenshots and the logical safe-rect check).
+- The ending's length and warmth; the attract mode's appeal; volume steps on real speakers (headless, nobody listened).
+
+# Milestone 3 status (unchanged history)
 
 Spec: MILESTONE-3.md. Scope: DECISIONS.md 20 to 23.
 

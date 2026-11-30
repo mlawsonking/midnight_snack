@@ -1,4 +1,4 @@
-// Canvas renderer (Milestone 3). Reads state only and never mutates it. Draws in a 960x540
+// Canvas renderer (Milestone 4). Reads state only and never mutates it. Draws in a 960x540
 // logical space scaled to the canvas (1920x1080 for the TV). The world (house) is drawn through a
 // gentle camera; motion is interpolated between ticks (alpha 0..1) with squash and stretch.
 // Nothing here feeds back into the rules.
@@ -12,8 +12,21 @@ const C = {
   ink: '#1d1a2a', skin: '#f1c9a5', skin2: '#e4b48e', pj: '#9a7fc8', cap: '#5fb8a8', panel: 'rgba(12,18,46,0.84)',
 };
 const ROOM_TINT = { attic: '#3a3862', landing: '#3b3d6c', parents: '#4a3c68', kitchen: '#53436a', hall: '#3f4170', kids: '#4c3f70', nursery: '#544269' };
-const ROOF = { littlehouse: '#4f6a3a', cottage: '#7a3448', tallhouse: '#2f4f7a', bighouse: '#5a3a7a', crookedhouse: '#7a5a2a', towerhouse: '#2f6a66' };
+const ROOF = { littlehouse: '#4f6a3a', cottage: '#7a3448', tallhouse: '#2f4f7a', bighouse: '#5a3a7a', crookedhouse: '#7a5a2a', towerhouse: '#2f6a66', millhouse: '#6a4a8a', moonhouse: '#2a3f7a' };
 const PAR = '#8fe3ff'; // the second (fewest pieces) star
+// TV-safe area (Milestone 4): 5% in from each side of the 960x540 logical screen. Every HUD element
+// (text and controls) and the built house stay inside it; the renderer reports what it drew.
+export const SAFE = { x0: 48, y0: 27, x1: 912, y1: 513 };
+let hud = [], hudOn = false;
+function mark(k, x, y, w, h) { hud.push({ k, x, y, w, h }); }
+export function hudRects() { return hud.slice(); }
+const BTN = { x: 812, y: 417, w: 96, h: 92 }; // the bottom-right "go / skip / next" button
+function cornerGo(ctx, t, k) {
+  const p = 1 + 0.05 * Math.sin(t / 260);
+  rr(ctx, BTN.x, BTN.y, BTN.w, BTN.h, 30, C.panel);
+  ctx.save(); ctx.translate(BTN.x + BTN.w / 2, BTN.y + 58); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1, t, k || 0); ctx.restore();
+  mark(k === undefined ? 'go' : 'go', BTN.x, BTN.y, BTN.w, BTN.h);
+}
 
 const cx = (x) => x * CELL + CELL / 2;
 const fb = (y) => (y + 1) * FH - 10;
@@ -48,6 +61,24 @@ function drawWedge(ctx, x, f, d, s) {
   ctx.fillStyle = '#e0a050'; ctx.fill(); ctx.strokeStyle = '#7a4a24'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
   ctx.fillStyle = '#ffd36b'; ctx.beginPath(); ctx.moveTo(2, -4); ctx.lineTo(13, -4); ctx.lineTo(13, -11); ctx.closePath(); ctx.fill();
   ctx.restore();
+}
+// The basket lift: a woven basket on a rope (up = it has gone up to the floor above).
+function drawBasket(ctx, x, f, s, ropeTop) {
+  s = s || 1;
+  if (ropeTop !== undefined) line(ctx, [x - 14 * s, f - 30 * s, x - 14 * s, ropeTop], '#e8d7b0', 2.5 * s), line(ctx, [x + 14 * s, f - 30 * s, x + 14 * s, ropeTop], '#e8d7b0', 2.5 * s);
+  ctx.save(); ctx.translate(x, f); ctx.scale(s, s);
+  ctx.beginPath(); ctx.moveTo(-24, -30); ctx.lineTo(24, -30); ctx.lineTo(18, 0); ctx.lineTo(-18, 0); ctx.closePath();
+  ctx.fillStyle = '#d9a35a'; ctx.fill(); ctx.strokeStyle = '#7a4a24'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.strokeStyle = 'rgba(122,74,36,0.7)'; ctx.lineWidth = 2;
+  for (const yy of [-21, -11]) { ctx.beginPath(); ctx.moveTo(-22 + (yy + 30) * 0.2, yy); ctx.lineTo(22 - (yy + 30) * 0.2, yy); ctx.stroke(); }
+  for (const xx of [-10, 0, 10]) { ctx.beginPath(); ctx.moveTo(xx * 1.1, -30); ctx.lineTo(xx * 0.85, 0); ctx.stroke(); }
+  rr(ctx, -26, -34, 52, 6, 3, '#b07a3c');
+  ctx.restore();
+}
+function drawPulley(ctx, x, y, s) {
+  s = s || 1;
+  rr(ctx, x - 22 * s, y - 4 * s, 44 * s, 7 * s, 3, '#6b4a3a');
+  circle(ctx, x, y + 9 * s, 10 * s, '#8a6248'); circle(ctx, x, y + 9 * s, 4 * s, C.lamp);
 }
 function line(ctx, pts, col, w) {
   ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
@@ -283,6 +314,9 @@ export function drawIcon(ctx, type, x, fy, s, t, extra) {
   else if (type === 'wedge') { // a wedge under a little door
     rr(ctx, 10, -58, 22, 58, 3, '#c99260'); circle(ctx, 14, -28, 3, C.lamp);
     drawWedge(ctx, -10, 0, 1, 1.15);
+  } else if (type === 'basket') { // a basket on a rope with an arrow up
+    drawPulley(ctx, 0, -62, 0.8); drawBasket(ctx, 0, -2, 0.85, -56);
+    ctx.fillStyle = C.lamp; ctx.beginPath(); ctx.moveTo(30, -50); ctx.lineTo(40, -36); ctx.lineTo(20, -36); ctx.fill(); rr(ctx, 27, -37, 6, 22, 2, C.lamp);
   } else if (type === 'dot') {
     rr(ctx, -11, -18, 22, 18, 4, '#5a5e7a'); rr(ctx, -6, -38, 12, 22, 4, '#7b7f9e');
     circle(ctx, 0, -40, 7, C.red); glow(ctx, 0, -40, 20, 'rgba(255,77,90,0.9)', 0.6);
@@ -354,7 +388,7 @@ export function token(ctx, x, y, r, p, dim) {
 
 // ---------- sky and house ----------
 
-function drawSky(ctx, t) {
+function drawSky(ctx, t, noMoon) {
   const g = ctx.createLinearGradient(0, 0, 0, LH);
   g.addColorStop(0, C.sky0); g.addColorStop(1, C.sky1);
   ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH);
@@ -365,8 +399,7 @@ function drawSky(ctx, t) {
     circle(ctx, sx, sy, i % 9 === 0 ? 2.2 : 1.3, '#fff4c8');
   }
   ctx.globalAlpha = 1;
-  glow(ctx, 880, 64, 90, 'rgba(255,240,190,0.6)', 0.35);
-  circle(ctx, 880, 64, 30, '#fff1b8'); circle(ctx, 894, 56, 26, '#121b40');
+  if (!noMoon) { glow(ctx, 880, 64, 90, 'rgba(255,240,190,0.6)', 0.35); circle(ctx, 880, 64, 30, '#fff1b8'); circle(ctx, 894, 56, 26, '#121b40'); }
   for (let i = 0; i < 3; i++) { // drifting clouds
     const x = ((t / (90 + i * 30)) + i * 380) % (LW + 300) - 150, y = 70 + i * 60;
     ctx.globalAlpha = 0.16; ell(ctx, x, y, 80, 16, '#c9d2ff'); ell(ctx, x + 40, y - 10, 46, 16, '#c9d2ff'); ctx.globalAlpha = 1;
@@ -474,7 +507,7 @@ function drawRoomDecor(ctx, r, L, x0, wd, y0, t) {
   }
 }
 
-function drawFurniture(ctx, s, L, t, screen, view_beat) {
+function drawFurniture(ctx, s, L, t, screen, view_beat, since) {
   // jar counter, beds, cushions
   const jx = cx(L.jar.x), jy = fb(L.jar.y);
   rr(ctx, jx - 36, jy - 56, 72, 56, 4, '#7d5a8a'); rr(ctx, jx - 40, jy - 62, 80, 8, 3, C.cream);
@@ -487,8 +520,11 @@ function drawFurniture(ctx, s, L, t, screen, view_beat) {
     else if (c.kind === 'parent') { const p = s.creatures.find((q) => q.id === c.id); drawParentBed(ctx, x, f, p && p.mode === 'asleep' && p.x === c.x && p.y === c.y && !(screen === 'beat' && view_beat === 'woke'), t); }
   }
   const won = screen === 'win';
-  drawKidsBed(ctx, cx(L.goal.x), fb(L.goal.y), t, won || (screen === 'intro' ? 'awake' : false));
-  if (!won) star(ctx, cx(L.goal.x) - 26, fb(L.goal.y) - 84 + Math.sin(t / 400) * 4, 12, 'rgba(255,211,107,0.95)');
+  let kids = won || (screen === 'intro' ? 'awake' : false);
+  if (screen === 'ending') kids = since < 2600 ? 'awake' : since < ENDING.share ? true : false; // sit up, share, sleep
+  drawKidsBed(ctx, cx(L.goal.x), fb(L.goal.y), t, kids);
+  if (screen === 'ending' && since >= ENDING.share) zzz(ctx, cx(L.goal.x) + 10, fb(L.goal.y) - 60, t, 7);
+  if (!won && screen !== 'ending') star(ctx, cx(L.goal.x) - 26, fb(L.goal.y) - 84 + Math.sin(t / 400) * 4, 12, 'rgba(255,211,107,0.95)');
 }
 
 function drawJar(ctx, s, L, prev, alpha) {
@@ -504,7 +540,7 @@ function drawJar(ctx, s, L, prev, alpha) {
   ctx.restore();
 }
 
-function drawParts(ctx, s, L, t, showTokens) {
+function drawParts(ctx, s, L, t, showTokens, prev, alpha) {
   for (const p of s.parts) {
     const x = cx(p.x), f = fb(p.y);
     if (p.type === 'ball' || p.type === 'mouse') continue; // drawn as items
@@ -522,6 +558,14 @@ function drawParts(ctx, s, L, t, showTokens) {
     } else if (p.type === 'wedge') { // pushed against its door's edge
       const d = L.doors.find((dd) => dd.id === p.door), doorX = (d.x + 1) * CELL, side = p.x === d.x ? 1 : -1;
       drawWedge(ctx, doorX - side * 26, f, side, 1.35);
+    } else if (p.type === 'basket') { // hangs from a pulley in the ceiling; once it has gone up it waits upstairs
+      const ev = s.events.find((e) => e.type === 'lift' && e.what === 'basket' + p.id);
+      const k = ev ? (ev.tick === s.tick && prev ? ease(seg(alpha, 0.35, 1)) : 1) : 0;
+      const ceil = p.y * FH, bf = lerp(f, fb(p.y - 1), k);
+      drawPulley(ctx, x, (p.y - 1) * FH + 6, 1); // pulley in the room above
+      line(ctx, [x, (p.y - 1) * FH + 22, x, ceil], '#e8d7b0', 2.5);
+      rr(ctx, x - 30, ceil - 6, 60, 12, 3, '#2a2030'); // the hole in the floor
+      drawBasket(ctx, x, bf, 1.15, (p.y - 1) * FH + 20);
     } else drawIcon(ctx, p.type, x, f, 1, t);
     if (showTokens) token(ctx, x - 28, f - 66, 10, p.player);
   }
@@ -581,7 +625,11 @@ function drawItems(ctx, s, L, prev, alpha, t, screen) {
   for (const it of s.items) {
     if (it.state === 'inJar') { drawCookie(ctx, cx(it.x) + 10 * L.jar.dir, fb(it.y) - 84, 11, 0); continue; }
     if (it.state === 'caught') continue; // in the cat's paws
-    const m = motion(prev, s, 'items', it.id, alpha);
+    let m = motion(prev, s, 'items', it.id, alpha);
+    if (m.p && m.p.y > it.y && s.events.some((e) => e.type === 'lift' && e.who === it.id && e.tick === s.tick)) { // straight up in the basket
+      const k = seg(alpha, 0.35, 1);
+      m = { x: lerp(cx(m.p.x), cx(it.x), seg(alpha, 0, 0.35)), f: lerp(fb(m.p.y), fb(it.y), ease(k)), moving: true, k: 0, p: m.p };
+    }
     let x = m.x, y = m.f - 15;
     const pi = m.p;
     if (pi && pi.state === 'inJar') { // falls out of the jar onto the floor with a bounce
@@ -657,6 +705,7 @@ function drawCursor(ctx, s, ui, t) {
   else if (ui.sel === 'ball') drawBall(ctx, x, f - 15, 13, 0);
   else if (ui.sel === 'mouse') drawMouse(ctx, x, f, 1, t, true);
   else if (ui.sel === 'wedge') { const d = LEVELS[s.levelId].doors.find((q) => q.y === c.y && (q.x === c.x || q.x + 1 === c.x)); if (d) { const side = c.x === d.x ? 1 : -1; drawWedge(ctx, (d.x + 1) * CELL - side * 26, f, side, 1.35); } }
+  else if (ui.sel === 'basket') { drawPulley(ctx, x, (c.y - 1) * FH + 6, 1); drawBasket(ctx, x, f, 1.15, (c.y - 1) * FH + 20); }
   else drawIcon(ctx, ui.sel, x, f, 1, t);
   ctx.globalAlpha = 1;
   const by = c.y * FH + 18 + Math.sin(t / 200) * 6;
@@ -667,11 +716,11 @@ function drawCursor(ctx, s, ui, t) {
 // ---------- camera ----------
 
 const cam = { x: 0, y: 0, z: 1, t: -1, level: '' };
-function viewRect(screen) { return screen === 'build' ? { top: 64, bottom: 446 } : { top: 64, bottom: 534 }; }
-const ZOOM = { win: 1.22, beat: 1.12, tour: 1.3, intro: 1 };
+function viewRect(screen) { return screen === 'build' ? { top: 92, bottom: 427 } : { top: 92, bottom: SAFE.y1 }; }
+const ZOOM = { win: 1.22, beat: 1.12, tour: 1.3, intro: 1, ending: 1.55 };
 function fitZoom(L, vr) {
   const bw = L.w * CELL + 90, bh = L.h * FH + 130;
-  return Math.min((LW - 30) / bw, (vr.bottom - vr.top) / bh);
+  return Math.min((SAFE.x1 - SAFE.x0) / bw, (vr.bottom - vr.top) / bh);
 }
 function updateCamera(view, L, focus) {
   const vr = viewRect(view.screen);
@@ -712,6 +761,7 @@ function focusOf(s, prev, alpha, screen, beat, L, view) {
   if (screen === 'tour' && view.stop) return { x: cx(view.stop.x) + (view.stop.who.indexOf('Door') > 0 ? CELL / 2 : 0), y: fb(view.stop.y) - 110 };
   if (screen === 'beat' && view.explain && beat !== 'woke') { const e = view.explain; return { x: (cx(e.x) + cx(e.spot.x)) / 2, y: (fb(e.y) + fb(e.spot.y)) / 2 - 100 }; }
   if (screen === 'win') return { x: cx(L.goal.x), y: fb(L.goal.y) - 60 };
+  if (screen === 'ending') return (view.since || 0) < ENDING.share ? { x: cx(L.goal.x), y: fb(L.goal.y) - 60 } : null;
   if (screen === 'beat' && beat === 'woke') { const d = doorwayOf(s, L), e = s.failedEvent; if (d) return { x: e ? (cx(d.x) * 2 + cx(e.x)) / 3 : cx(d.x), y: e ? (fb(d.y) * 2 + fb(e.y)) / 3 - 60 : fb(d.y) - 70 }; }
   const pts = [];
   const cm = motion(prev, s, 'items', 'cookie', alpha);
@@ -726,12 +776,14 @@ function focusOf(s, prev, alpha, screen, beat, L, view) {
 
 // ---------- HUD ----------
 
+const MX = 52, MY = 36;
 function drawMeter(ctx, s, prev, t) {
   const n = s.noise.budget, used = s.noise.total, before = prev ? prev.noise.total : used;
   const gap = 34, w = n * gap + 70;
-  rr(ctx, 14, 10, w, 50, 25, C.panel);
+  rr(ctx, MX, MY, w, 50, 25, C.panel);
+  mark('meter', MX, MY - 8, w, 58);
   for (let i = 0; i < n; i++) {
-    const x = 40 + i * gap, y = 35;
+    const x = MX + 26 + i * gap, y = MY + 25;
     const stir = i < used, fresh = stir && i >= before;
     const wob = stir ? Math.sin(t / 70 + i) * (fresh ? 3 : 1.2) : 0;
     circle(ctx, x + wob, y, 13, stir ? '#ffd6a0' : '#e9e2f5');
@@ -742,45 +794,49 @@ function drawMeter(ctx, s, prev, t) {
     } else { eyes(ctx, x, y - 1, 4, false); ctx.globalAlpha = 0.6; ctx.fillStyle = '#a7a0c8'; ctx.font = 'bold 9px Georgia, serif'; ctx.textAlign = 'center'; ctx.fillText('z', x + 11, y - 9 - Math.sin(t / 500 + i) * 2); ctx.globalAlpha = 1; }
   }
   // the grown-up's face at the end: asleep until the budget is passed
-  const fx = 40 + n * gap + 8, over = used > n;
-  circle(ctx, fx, 35, 18, C.skin);
-  ctx.fillStyle = C.cap; ctx.beginPath(); ctx.moveTo(fx - 18, 28); ctx.lineTo(fx + 16, 26); ctx.lineTo(fx + 24, 4); ctx.fill(); circle(ctx, fx + 24, 4, 4, C.cream);
-  eyes(ctx, fx, 35, 6, over, 0);
-  if (over) ell(ctx, fx, 45, 4, 5, '#7a2a3a');
+  const fx = MX + 26 + n * gap + 8, fy = MY + 25, over = used > n;
+  circle(ctx, fx, fy, 18, C.skin);
+  ctx.fillStyle = C.cap; ctx.beginPath(); ctx.moveTo(fx - 18, fy - 7); ctx.lineTo(fx + 16, fy - 9); ctx.lineTo(fx + 24, fy - 29); ctx.fill(); circle(ctx, fx + 24, fy - 29, 4, C.cream);
+  eyes(ctx, fx, fy, 6, over, 0);
+  if (over) ell(ctx, fx, fy + 10, 4, 5, '#7a2a3a');
 }
 
 export function trayFor(state, levelId) {
   const L = LEVELS[levelId || state.levelId];
-  const parts = ['rampR', 'rampL', 'string', 'ball', 'mouse', 'dot', 'wedge'].filter((k) => L.inventory[k] !== undefined);
+  const parts = ['rampR', 'rampL', 'string', 'ball', 'mouse', 'dot', 'wedge', 'basket'].filter((k) => L.inventory[k] !== undefined);
   return [...parts, 'undo', 'go', 'help', 'home', 'sound', 'full'];
 }
 
 function drawTray(ctx, s, ui, view, t) {
   const tray = ui.trayList;
-  rr(ctx, 12, 452, LW - 24, 82, 26, C.panel);
-  token(ctx, 58, 493, 30, s.turn);
-  const n = tray.length, x0 = 124, gap = Math.min(90, (LW - x0 - 20) / n);
+  const TY = 431, TH = SAFE.y1 - TY;
+  rr(ctx, SAFE.x0, TY, SAFE.x1 - SAFE.x0, TH, 26, C.panel);
+  mark('tray', SAFE.x0, TY, SAFE.x1 - SAFE.x0, TH);
+  token(ctx, SAFE.x0 + 46, TY + 41, 28, s.turn);
+  const n = tray.length, x0 = SAFE.x0 + 102, gap = Math.min(88, (SAFE.x1 - x0 - 6) / n);
   for (let i = 0; i < n; i++) {
     const k = tray[i], x = x0 + gap / 2 + i * gap;
     const count = s.inventory[k];
     const usable = count === undefined ? (k !== 'undo' || s.parts.length > 0) : count > 0;
     const sel = ui.mode === 'tray' && ui.tray === i;
     const bw = gap - 6;
-    if (sel) { rr(ctx, x - bw / 2, 456, bw, 74, 18, 'rgba(255,211,107,0.26)'); rrs(ctx, x - bw / 2, 456, bw, 74, 18, C.lamp, 4); }
-    if (ui.mode === 'cell' && ui.sel === k) rrs(ctx, x - bw / 2, 456, bw, 74, 18, CONFIG.playerColors[s.turn % 4], 4);
-    if (view.hint && view.hint.type === k && ui.mode === 'tray') glow(ctx, x, 494, 44, 'rgba(255,230,150,0.9)', 0.25 + 0.2 * Math.sin(t / 380));
+    if (sel) { rr(ctx, x - bw / 2, TY + 4, bw, 74, 18, 'rgba(255,211,107,0.26)'); rrs(ctx, x - bw / 2, TY + 4, bw, 74, 18, C.lamp, 4); }
+    if (ui.mode === 'cell' && ui.sel === k) rrs(ctx, x - bw / 2, TY + 4, bw, 74, 18, CONFIG.playerColors[s.turn % 4], 4);
+    mark('slot:' + k, x - bw / 2, TY + 4, bw, 74);
+    if (view.hint && view.hint.type === k && ui.mode === 'tray') glow(ctx, x, TY + 42, 44, 'rgba(255,230,150,0.9)', 0.25 + 0.2 * Math.sin(t / 380));
     ctx.globalAlpha = usable ? 1 : 0.25;
-    const sc = k === 'rampR' || k === 'rampL' || k === 'string' || k === 'wedge' ? 0.72 : k === 'mouse' ? 1.15 : 0.86;
+    const sc = (k === 'rampR' || k === 'rampL' || k === 'string' || k === 'wedge' || k === 'basket' ? 0.72 : k === 'mouse' ? 1.15 : 0.86) * Math.min(1, gap / 80);
     const pop = sel ? 1.08 + 0.03 * Math.sin(t / 200) : 1;
-    drawIcon(ctx, k, x, k === 'mouse' ? 512 : 518, sc * pop, t, k === 'go' ? (ui.holdKind === 'go' ? ui.hold : 0) : k === 'home' ? (ui.holdKind === 'home' ? ui.hold : 0) : k === 'sound' ? ui.muted : k === 'full' ? ui.full : 0);
+    drawIcon(ctx, k, x, k === 'mouse' ? TY + 60 : TY + 66, sc * pop, t, k === 'go' ? (ui.holdKind === 'go' ? ui.hold : 0) : k === 'home' ? (ui.holdKind === 'home' ? ui.hold : 0) : k === 'sound' ? ui.muted : k === 'full' ? ui.full : 0);
     ctx.globalAlpha = 1;
-    if (count !== undefined) for (let j = 0; j < count; j++) circle(ctx, x - (count - 1) * 6 + j * 12, 464, 4.5, C.cream);
+    if (count !== undefined) for (let j = 0; j < count; j++) circle(ctx, x - (count - 1) * 6 + j * 12, TY + 12, 4.5, C.cream);
   }
   if (ui.mode === 'cell') { // the "back" spot, left of the house
     const selBack = !ui.cells[ui.cellIdx];
-    rr(ctx, 16, 210, 64, 64, 20, selBack ? 'rgba(255,211,107,0.4)' : C.panel);
-    if (selBack) rrs(ctx, 16, 210, 64, 64, 20, C.lamp, 4);
-    drawIcon(ctx, 'back', 48, 262, 1, t);
+    rr(ctx, SAFE.x0 + 4, 210, 64, 64, 20, selBack ? 'rgba(255,211,107,0.4)' : C.panel);
+    if (selBack) rrs(ctx, SAFE.x0 + 4, 210, 64, 64, 20, C.lamp, 4);
+    drawIcon(ctx, 'back', SAFE.x0 + 36, 262, 1, t);
+    mark('back', SAFE.x0 + 4, 210, 64, 64);
   }
 }
 
@@ -807,7 +863,8 @@ function drawTitle(ctx, t) {
   drawCat(ctx, 250, 470, 'asleep', 1, t); zzz(ctx, 262, 440, t, 1);
   drawDog(ctx, 720, 474, 'asleep', 1, t); zzz(ctx, 706, 444, t, 2);
   const p = 1 + 0.07 * Math.sin(t / 260);
-  ctx.save(); ctx.translate(480, 492); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1.1, t, 0); ctx.restore();
+  ctx.save(); ctx.translate(480, 466); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1.1, t, 0); ctx.restore();
+  mark('go', 448, 410, 64, 66);
 }
 
 function drawPlayers(ctx, view, t) {
@@ -820,9 +877,11 @@ function drawPlayers(ctx, view, t) {
     if (on) glow(ctx, x, y, 90, 'rgba(255,220,140,0.8)', 0.35);
     token(ctx, x, y, on ? 62 : 48, i, !on);
   }
-  for (const [x, d] of [[80, -1], [880, 1]]) { ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(x + d * 22, 255); ctx.lineTo(x - d * 14, 230); ctx.lineTo(x - d * 14, 280); ctx.fill(); }
+  mark('players', 120, 130, 720, 250);
+  for (const [x, d] of [[80, -1], [880, 1]]) { ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(x + d * 22, 255); ctx.lineTo(x - d * 14, 230); ctx.lineTo(x - d * 14, 280); ctx.fill(); mark('arrow', x - 22, 230, 44, 50); }
   const p = 1 + 0.06 * Math.sin(t / 260);
   ctx.save(); ctx.translate(480, 440); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1.1, t, 0); ctx.restore();
+  mark('go', 448, 406, 64, 66);
 }
 
 function miniHouse(ctx, L, x, y, scale, t) {
@@ -842,38 +901,153 @@ function miniHouse(ctx, L, x, y, scale, t) {
   ctx.restore();
 }
 
-// The players card on the left, then the houses in two rows of three (reading order).
+// Milestone 4: the players card (top left) and the settings card (bottom left), the eight houses
+// in two rows of four (reading order), and a progress strip on top: 8 gold and 8 blue star slots.
 // Each house card: the house picture, cookies for how tricky it is, the solved star (gold, top left)
 // and the par star (blue, top right) with dots under it for the fewest pieces it takes.
+// Selection order (left/right): players, houses 1 to 8, settings, then round again.
+export function pickerCardPos(i, nHouses) {
+  if (i === 0) return { x: 112, y: 192, w: 112, h: 196 };
+  if (i === nHouses + 1) return { x: 112, y: 404, w: 112, h: 196 };
+  return { x: 268 + ((i - 1) % 4) * 180, y: 192 + Math.floor((i - 1) / 4) * 212, w: 168, h: 196 };
+}
+function drawSettingsIcon(ctx, x, y, s) { // a speaker with loudness bars: "sound and settings"
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(-34, -8); ctx.lineTo(-22, -8); ctx.lineTo(-6, -22); ctx.lineTo(-6, 22); ctx.lineTo(-22, 8); ctx.lineTo(-34, 8); ctx.fill();
+  for (let i = 0; i < 4; i++) rr(ctx, 4 + i * 9, 10 - i * 7, 6, 8 + i * 7, 2, i < 3 ? C.lamp : 'rgba(247,234,208,0.35)');
+  ctx.restore();
+}
 function drawPicker(ctx, view, t) {
   drawHills(ctx);
-  const cards = [{ kind: 'players' }, ...LEVEL_LIST.map((L, i) => ({ kind: 'house', L, i }))];
-  const pos = (i) => i === 0 ? { x: 84, y: 270, w: 120, h: 190 } : { x: 300 + ((i - 1) % 3) * 226, y: 148 + Math.floor((i - 1) / 3) * 244, w: 212, h: 226 };
+  const nH = LEVEL_LIST.length;
+  const cards = [{ kind: 'players' }, ...LEVEL_LIST.map((L, i) => ({ kind: 'house', L, i })), { kind: 'settings' }];
+  // progress strip: gold stars (solved) and blue stars (fewest pieces), 8 slots each
+  const nGold = (view.solved || []).filter(Boolean).length, nBlue = (view.parSolved || []).filter(Boolean).length;
+  const SW = 26, gw = nH * SW, px0 = 480 - gw - 22;
+  rr(ctx, px0 - 16, 32, gw * 2 + 76, 48, 24, C.panel); mark('progress', px0 - 16, 32, gw * 2 + 76, 48);
+  for (let g = 0; g < 2; g++) {
+    const col = g ? PAR : '#ffd36b', n = g ? nBlue : nGold, gx = g ? 480 + 22 : px0;
+    for (let i = 0; i < nH; i++) {
+      const x = gx + SW / 2 + i * SW, y = 56;
+      if (i < n) { star(ctx, x, y, 12, col); } else starSlot(ctx, x, y, 10, g ? 'rgba(143,227,255,0.45)' : 'rgba(255,211,107,0.4)');
+    }
+  }
+  if (nGold === nH) glow(ctx, px0 + gw / 2, 56, 120, 'rgba(255,220,120,0.8)', 0.25 + 0.1 * Math.sin(t / 300));
+  if (nBlue === nH) glow(ctx, 502 + gw / 2, 56, 120, 'rgba(143,227,255,0.8)', 0.25 + 0.1 * Math.sin(t / 300));
   const order = cards.map((c, i) => i).sort((a, b) => (view.pickerSel === a) - (view.pickerSel === b)); // the selected card on top
   for (const i of order) {
-    const c = cards[i], sel = view.pickerSel === i, { x, y, w, h } = pos(i);
-    const k = sel ? 1.06 + 0.02 * Math.sin(t / 300) : 1;
+    const c = cards[i], sel = view.pickerSel === i, { x, y, w, h } = pickerCardPos(i, nH);
+    const k = sel ? 1.03 + 0.01 * Math.sin(t / 300) : 1;
+    mark('card', x - w * k / 2, y - h * k / 2, w * k, h * k);
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
     if (sel) glow(ctx, 0, 0, w, 'rgba(255,211,107,0.7)', 0.35);
-    rr(ctx, -w / 2, -h / 2, w, h, 26, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
-    rrs(ctx, -w / 2, -h / 2, w, h, 26, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
+    rr(ctx, -w / 2, -h / 2, w, h, 24, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
+    rrs(ctx, -w / 2, -h / 2, w, h, 24, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
     if (c.kind === 'players') {
       for (let p = 0; p < view.players; p++) token(ctx, (p % 2 ? 24 : -24), (p < 2 ? -26 : 26), 22, p);
+    } else if (c.kind === 'settings') {
+      drawSettingsIcon(ctx, 0, -4, 1.25);
     } else {
-      const sc = Math.min((w - 44) / (c.L.w * 14), 1.05);
-      miniHouse(ctx, c.L, 0, 50, sc, t);
-      const nCk = c.i + 1, gap = Math.min(28, (w - 40) / nCk);
-      for (let d = 0; d < nCk; d++) drawCookie(ctx, (d - (nCk - 1) / 2) * gap, 84, 10, 0); // difficulty
-      const sx = -w / 2 + 30, px = w / 2 - 30, sy = -h / 2 + 30;
-      if (view.solved && view.solved[c.i]) { glow(ctx, sx, sy, 46, 'rgba(255,220,120,0.9)', 0.6); star(ctx, sx, sy, 21 + Math.sin(t / 300) * 2, '#ffd36b'); }
+      const sc = Math.min((w - 26) / (c.L.w * 14), 1.05);
+      miniHouse(ctx, c.L, 0, 46, sc, t);
+      const nCk = c.i + 1, gap = Math.min(24, (w - 30) / nCk), rk = Math.min(10, gap * 0.48);
+      for (let d = 0; d < nCk; d++) drawCookie(ctx, (d - (nCk - 1) / 2) * gap, 76, rk, 0); // difficulty
+      const sx = -w / 2 + 28, px = w / 2 - 28, sy = -h / 2 + 28;
+      if (view.solved && view.solved[c.i]) { glow(ctx, sx, sy, 44, 'rgba(255,220,120,0.9)', 0.6); star(ctx, sx, sy, 20 + Math.sin(t / 300) * 2, '#ffd36b'); }
       else starSlot(ctx, sx, sy, 17, 'rgba(255,211,107,0.35)');
-      if (view.parSolved && view.parSolved[c.i]) { glow(ctx, px, sy, 46, 'rgba(143,227,255,0.9)', 0.55); star(ctx, px, sy, 21 + Math.sin(t / 300 + 1) * 2, PAR); }
+      if (view.parSolved && view.parSolved[c.i]) { glow(ctx, px, sy, 44, 'rgba(143,227,255,0.9)', 0.55); star(ctx, px, sy, 20 + Math.sin(t / 300 + 1) * 2, PAR); }
       else starSlot(ctx, px, sy, 17, 'rgba(143,227,255,0.45)');
       const n = c.L.par || 0; // the par: one dot per piece
       for (let d = 0; d < n; d++) circle(ctx, px + (d - (n - 1) / 2) * 11, sy + 28, 4, 'rgba(143,227,255,0.95)');
     }
     ctx.restore();
   }
+}
+
+// Settings card (Milestone 4): quieter, louder (bars show the level), reset progress (hold), back.
+export const SETTINGS_SLOTS = ['quieter', 'louder', 'reset', 'back'];
+function settingsSlotPos(i) { return i < 2 ? { x: i === 0 ? 236 : 724, y: 214, w: 132, h: 132 } : { x: i === 2 ? 380 : 580, y: 410, w: 132, h: 132 }; }
+function drawSettings(ctx, view, t) {
+  drawHills(ctx);
+  rr(ctx, 150, 130, 660, 168, 40, C.panel); mark('volume', 150, 130, 660, 168);
+  const v = view.volume === undefined ? 4 : view.volume;
+  for (let i = 0; i < 5; i++) { // loudness bars, filled up to the level
+    const bx = 350 + i * 56, bh = 26 + i * 18, on = i < v;
+    rr(ctx, bx, 262 - bh, 40, bh, 8, on ? C.lamp : 'rgba(247,234,208,0.16)');
+    if (on && view.volumeFlash !== undefined && view.volumeFlash < 400) glow(ctx, bx + 20, 262 - bh / 2, 40, 'rgba(255,220,140,0.9)', 0.4 * (1 - view.volumeFlash / 400));
+  }
+  if (v === 0) { ctx.strokeStyle = C.red; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(380, 160); ctx.lineTo(580, 270); ctx.stroke(); }
+  for (let i = 0; i < SETTINGS_SLOTS.length; i++) {
+    const k = SETTINGS_SLOTS[i], sel = view.settingsSel === i, { x, y, w, h } = settingsSlotPos(i);
+    const sc = sel ? 1.04 + 0.02 * Math.sin(t / 220) : 1;
+    mark('setting:' + k, x - w * sc / 2, y - h * sc / 2, w * sc, h * sc);
+    ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+    if (sel) glow(ctx, 0, 0, w * 0.9, 'rgba(255,211,107,0.7)', 0.35);
+    rr(ctx, -w / 2, -h / 2, w, h, 30, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
+    rrs(ctx, -w / 2, -h / 2, w, h, 30, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
+    if (k === 'quieter' || k === 'louder') {
+      ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(-36, -12); ctx.lineTo(-22, -12); ctx.lineTo(-4, -30); ctx.lineTo(-4, 30); ctx.lineTo(-22, 12); ctx.lineTo(-36, 12); ctx.fill();
+      ctx.strokeStyle = C.cream; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      const waves = k === 'louder' ? 3 : 1;
+      for (let j = 0; j < waves; j++) { ctx.beginPath(); ctx.arc(2, 0, 14 + j * 12, -0.8, 0.8); ctx.stroke(); }
+      ctx.strokeStyle = C.lamp; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(26, -38); ctx.lineTo(48, -38); if (k === 'louder') { ctx.moveTo(37, -49); ctx.lineTo(37, -27); } ctx.stroke();
+    } else if (k === 'reset') { // a gold and a blue star swept round by a turning arrow: start again
+      star(ctx, -14, 4, 20, '#ffd36b'); star(ctx, 16, 4, 20, PAR);
+      ctx.strokeStyle = C.cream; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 2, 44, Math.PI * 1.15, Math.PI * 2.55); ctx.stroke();
+      ctx.fillStyle = C.cream; ctx.beginPath(); ctx.moveTo(-50, -34); ctx.lineTo(-30, -26); ctx.lineTo(-48, -10); ctx.fill();
+      const hold = view.resetHold || 0;
+      if (hold > 0) { ctx.strokeStyle = C.red; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(0, 2, 56, -Math.PI / 2, -Math.PI / 2 + hold * Math.PI * 2); ctx.stroke(); }
+      if (view.resetFlash !== undefined && view.resetFlash < 900) burst(ctx, 0, 2, 3, 'rgb(255,211,107)', 1 - view.resetFlash / 900);
+    } else if (k === 'back') drawIcon(ctx, 'home', 0, 22, 1.5, t, 0);
+    ctx.restore();
+  }
+}
+
+// The wordless ending after the last house (Milestone 4). Timings in ms of view.since.
+export const ENDING = { share: 4200, lights: 9200, total: 13000 };
+function drawEnding(ctx, s, L, t, since) {
+  const gx = cx(L.goal.x), gf = fb(L.goal.y);
+  // 1) the kids sit up, break the cookie in two and share it
+  if (since < ENDING.share + 600) {
+    const k = ease(seg(since, 500, 1600)), split = ease(seg(since, 1600, 2400)), eat = seg(since, 2600, 3800);
+    const kidA = gx + 20, kidB = gx - 2, mouthY = gf - 42 - 12;
+    const fade = 1 - seg(since, ENDING.share, ENDING.share + 600);
+    ctx.globalAlpha = fade;
+    if (split < 1 || eat < 1) {
+      const cxk = gx + 9, cyk = lerp(gf - 46, gf - 80, k);
+      for (const [side, kx] of [[1, kidA], [-1, kidB]]) {
+        const hx = lerp(cxk + side * split * 10, kx, ease(eat)), hy = lerp(cyk, mouthY + 4, ease(eat));
+        const r = 16 * (1 - eat * 0.85);
+        ctx.save(); ctx.beginPath(); ctx.rect(side > 0 ? hx - 1 : hx - 40, hy - 40, 41, 80); ctx.clip();
+        drawCookie(ctx, hx, hy, r, 0); ctx.restore();
+      }
+      if (split > 0 && split < 1) for (let i = 0; i < 5; i++) circle(ctx, cxk + (i - 2) * 5, cyk + 10 + split * 26 + (i % 2) * 6, 2.5, '#c98a48'); // crumbs
+    }
+    if (eat > 0.6) for (let i = 0; i < 3; i++) { // little hearts over the kids
+      const hy = gf - 96 - seg(since, 3200, 4600) * 40 - i * 10, hx = gx + 9 + (i - 1) * 24;
+      ctx.fillStyle = '#ffb3c8'; ctx.beginPath(); ctx.moveTo(hx, hy + 7); ctx.bezierCurveTo(hx - 12, hy - 1, hx - 6, hy - 11, hx, hy - 4); ctx.bezierCurveTo(hx + 6, hy - 11, hx + 12, hy - 1, hx, hy + 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // 2) the lights go out room by room; 3) the moon looks in on the sleeping house
+  const order = L.rooms.map((r, i) => i).sort((a, b) => (L.rooms[a].kind === 'kids') - (L.rooms[b].kind === 'kids') || L.rooms[a].y - L.rooms[b].y || L.rooms[a].x0 - L.rooms[b].x0);
+  const per = (ENDING.lights - ENDING.share) / order.length;
+  order.forEach((ri, n) => {
+    const r = L.rooms[ri], k = ease(seg(since, ENDING.share + n * per, ENDING.share + (n + 0.7) * per));
+    if (k <= 0) return;
+    ctx.fillStyle = 'rgba(6,9,32,' + (0.62 * k) + ')'; ctx.fillRect(r.x0 * CELL, r.y * FH, (r.x1 - r.x0 + 1) * CELL, FH);
+  });
+}
+function drawEndingSky(ctx, t, since) { // after the lights: a big friendly moon rises over the hills
+  const k = ease(seg(since, ENDING.share, ENDING.total - 1200));
+  const mx = 820, my = lerp(150, 96, k);
+  ctx.globalAlpha = 0.5 + 0.5 * k;
+  glow(ctx, mx, my, 120, 'rgba(255,240,190,0.7)', 0.5);
+  circle(ctx, mx, my, 46, '#fff1b8');
+  eyes(ctx, mx - 6, my - 6, 12, false); ctx.strokeStyle = '#d9b860'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(mx - 6, my + 10, 10, 0.2 * Math.PI, 0.8 * Math.PI); ctx.stroke();
+  circle(ctx, mx - 26, my + 6, 6, 'rgba(255,170,150,0.5)'); circle(ctx, mx + 14, my + 6, 6, 'rgba(255,170,150,0.5)');
+  zzz(ctx, mx + 40, my - 30, t, 5);
+  ctx.globalAlpha = 1;
 }
 
 function drawWinOverlay(ctx, t, since, par) {
@@ -885,19 +1059,22 @@ function drawWinOverlay(ctx, t, since, par) {
   const k = Math.min(1, since / 700);
   const s = ease(k) * (1 + 0.05 * Math.sin(t / 250));
   const gx = par ? 430 : 480;
-  ctx.save(); ctx.translate(gx, 120); ctx.scale(s, s);
+  ctx.save(); ctx.translate(gx, 128); ctx.scale(s, s);
   glow(ctx, 0, 0, 110, 'rgba(255,220,120,0.9)', 0.6);
   star(ctx, 0, 0, 58, '#ffd36b'); star(ctx, 0, 0, 40, '#fff1b8');
   ctx.restore();
+  mark('star', gx - 62, 66, 124, 124);
   if (par) { // the second star: solved with the fewest pieces? pips: the pieces used (blue up to par, red beyond)
     const k2 = Math.min(1, Math.max(0, (since - 600) / 600)), s2 = ease(k2) * (par.got ? 1 + 0.05 * Math.sin(t / 250 + 1) : 1);
-    ctx.save(); ctx.translate(560, 120); ctx.scale(s2, s2);
+    ctx.save(); ctx.translate(560, 128); ctx.scale(s2, s2);
     if (par.got) { glow(ctx, 0, 0, 100, 'rgba(143,227,255,0.9)', 0.6); star(ctx, 0, 0, 50, PAR); star(ctx, 0, 0, 33, '#e6fbff'); }
     else { circle(ctx, 0, 0, 56, 'rgba(12,18,46,0.6)'); starSlot(ctx, 0, 0, 46, 'rgba(143,227,255,0.7)'); }
     ctx.restore();
+    mark('parStar', 500, 68, 120, 120);
     if (k2 > 0) {
-      const n = Math.max(par.used, par.n), y = 200;
+      const n = Math.max(par.used, par.n), y = 208;
       rr(ctx, 560 - n * 13 - 14, y - 17, n * 26 + 28, 34, 17, C.panel);
+      mark('pips', 560 - n * 13 - 14, y - 17, n * 26 + 28, 34);
       for (let i = 0; i < n; i++) {
         const x = 560 + (i - (n - 1) / 2) * 26;
         if (i < par.used) circle(ctx, x, y, 8, i < par.n ? PAR : '#ff7a7a');
@@ -905,31 +1082,54 @@ function drawWinOverlay(ctx, t, since, par) {
       }
     }
   }
-  if (since > 1200) { const p = 1 + 0.06 * Math.sin(t / 260); rr(ctx, 846, 436, 96, 92, 30, C.panel); ctx.save(); ctx.translate(894, 494); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1, t, 0); ctx.restore(); }
+  if (since > 1200) cornerGo(ctx, t);
 }
 
 // view: {screen, state, prev, alpha, ui, time, beat, w, h, players, playersSel, pickerSel, solved, hint, since}
+// view: {screen, state, prev, alpha, ui, time, beat, w, h, players, playersSel, pickerSel, solved, hint, since,
+//        attract (demo on the title), volume, settingsSel, resetHold, resetFlash, volumeFlash}
 export function render(ctx, view) {
   const { screen, state: s, prev, alpha = 1, ui, time: t = 0, beat } = view;
-  ctx.setTransform((view.w || 1920) / LW, 0, 0, (view.h || 1080) / LH, 0, 0);
-  drawSky(ctx, t);
+  const sxk = (view.w || 1920) / LW, syk = (view.h || 1080) / LH;
+  hud = []; hudOn = true;
+  if (!ctx.__hudText) { // report HUD text boxes (screen space only) for the TV-safe check
+    const fill = ctx.fillText;
+    ctx.fillText = function (str, x, y, mw) {
+      if (hudOn) {
+        const m = this.measureText(str), tr = this.getTransform();
+        const al = this.textAlign, w = m.width;
+        const lx = al === 'center' ? x - w / 2 : al === 'right' || al === 'end' ? x - w : x;
+        const top = y - (m.actualBoundingBoxAscent || 0), bot = y + (m.actualBoundingBoxDescent || 0);
+        const ax = (tr.a * lx + tr.e) / sxk, ay = (tr.d * top + tr.f) / syk;
+        mark('text:' + str, ax, ay, tr.a * w / sxk, tr.d * (bot - top) / syk);
+      }
+      return mw === undefined ? fill.call(this, str, x, y) : fill.call(this, str, x, y, mw);
+    };
+    ctx.__hudText = true;
+  }
+  ctx.setTransform(sxk, 0, 0, syk, 0, 0);
+  drawSky(ctx, t, screen === 'ending');
   if (screen === 'title') return drawTitle(ctx, t);
   if (screen === 'players') return drawPlayers(ctx, view, t);
   if (screen === 'picker') return drawPicker(ctx, view, t);
+  if (screen === 'settings') return drawSettings(ctx, view, t);
   const L = LEVELS[s.levelId];
+  if (screen === 'ending') drawEndingSky(ctx, t, view.since || 0);
   const focus = focusOf(s, prev, alpha, screen, beat, L, view);
   const { vr } = updateCamera(view, L, focus);
+  hudOn = false;
   ctx.save();
   ctx.translate(LW / 2, (vr.top + vr.bottom) / 2); ctx.scale(cam.z, cam.z); ctx.translate(-cam.x, -cam.y);
   const lit = screen === 'beat' && beat === 'woke';
   drawHouse(ctx, s, L, t, lit);
-  drawFurniture(ctx, s, L, t, screen, beat);
+  drawFurniture(ctx, s, L, t, screen, beat, view.since || 0);
   drawJar(ctx, s, L, prev, alpha);
-  drawParts(ctx, s, L, t, screen === 'build');
+  drawParts(ctx, s, L, t, screen === 'build' && !view.attract, prev, alpha);
   const ex = view.explain;
-  if (screen === 'build') { drawHint(ctx, view.hint, t); if (!ex || ex.result === 'woke') drawMark(ctx, s.lastFailure, t); }
+  if (screen === 'build' && !view.attract) { drawHint(ctx, view.hint, t); if (!ex || ex.result === 'woke') drawMark(ctx, s.lastFailure, t); }
   drawCreatures(ctx, s, prev, alpha, t, screen, beat);
-  drawItems(ctx, s, L, prev, alpha, t, screen);
+  if (screen !== 'ending') drawItems(ctx, s, L, prev, alpha, t, screen);
+  if (screen === 'ending') drawEnding(ctx, s, L, t, view.since || 0);
   if (screen === 'run' || screen === 'beat') drawNoise(ctx, s, alpha);
   if (screen === 'beat' && beat !== 'woke' && ex) { spotlight(ctx, L, [ex.spot, { x: ex.x, y: ex.y }], 0.6); ring(ctx, ex.spot, t); if (ex.bubble) drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, view.since || 0); }
   if (screen === 'intro') drawIntro(ctx, s, L, t, view.since || 0);
@@ -944,27 +1144,42 @@ export function render(ctx, view) {
     }
   }
   if (screen === 'beat' && beat === 'woke' && ex && ex.bubble) { ring(ctx, ex.spot, t); drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, view.since || 0, 0.85); }
-  if (screen === 'build') {
+  if (screen === 'build' && !view.attract) {
     drawCursor(ctx, s, ui, t);
     if (view.ghostBubble) drawBubble(ctx, view.ghostBubble.bubble, anchorOf(view.ghostBubble, L), t, view.ghostSince || 0, 0.9);
     else if (ex && ex.result !== 'win') { if (ex.result !== 'woke') ring(ctx, ex.spot, t); if (ex.bubble) drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, t, 0.85); }
   }
   ctx.restore();
-  if ((screen === 'tour' && view.stop && view.stop.bubble === 'meter') || (screen === 'beat' && beat === 'woke')) { const w = s.noise.budget * 34 + 70; ctx.strokeStyle = C.lamp; ctx.lineWidth = 4; ctx.setLineDash([10, 6]); ctx.lineDashOffset = -t / 40; ctx.beginPath(); ctx.roundRect(8, 4, w + 12, 62, 30); ctx.stroke(); ctx.setLineDash([]); }
-  if (screen === 'tour' && view.stops) for (let i = 0; i < view.stops.length; i++) circle(ctx, LW / 2 + (i - (view.stops.length - 1) / 2) * 26, 520, i === view.stopIdx ? 8 : 5, i === view.stopIdx ? C.lamp : 'rgba(247,234,208,0.45)');
-  drawMeter(ctx, s, screen === 'run' ? prev : null, t);
+  hudOn = true;
+  if (screen === 'build') { // the built house is a control too: it must sit inside the safe area
+    const tl = toScreen(-45, -110, vr), br = toScreen(L.w * CELL + 45, L.h * FH + 15, vr);
+    mark('house', tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  }
+  if ((screen === 'tour' && view.stop && view.stop.bubble === 'meter') || (screen === 'beat' && beat === 'woke')) { const w = s.noise.budget * 34 + 70; ctx.strokeStyle = C.lamp; ctx.lineWidth = 4; ctx.setLineDash([10, 6]); ctx.lineDashOffset = -t / 40; ctx.beginPath(); ctx.roundRect(MX - 6, MY - 8, w + 12, 66, 30); ctx.stroke(); ctx.setLineDash([]); }
+  if (screen === 'tour' && view.stops) { for (let i = 0; i < view.stops.length; i++) circle(ctx, LW / 2 + (i - (view.stops.length - 1) / 2) * 26, 494, i === view.stopIdx ? 8 : 5, i === view.stopIdx ? C.lamp : 'rgba(247,234,208,0.45)'); mark('dots', LW / 2 - view.stops.length * 13 - 8, 484, view.stops.length * 26 + 16, 20); }
+  if (screen !== 'ending') drawMeter(ctx, s, screen === 'run' ? prev : null, t);
+  if (view.attract) { // the demo on the title: the game's name, and the button that starts playing
+    ctx.textAlign = 'center'; ctx.font = 'bold 44px Georgia, serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillText(CONFIG.title, 482, 476);
+    ctx.fillStyle = '#ffd36b'; ctx.fillText(CONFIG.title, 480, 472);
+    cornerGo(ctx, t);
+    return;
+  }
   if (screen === 'build') drawTray(ctx, s, ui, view, t);
-  else if (screen === 'intro' || screen === 'tour') { const p = 1 + 0.06 * Math.sin(t / 260); rr(ctx, 846, 436, 96, 92, 30, C.panel); ctx.save(); ctx.translate(894, 494); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1, t, 0); ctx.restore(); }
+  else if (screen === 'intro' || screen === 'tour' || screen === 'ending') cornerGo(ctx, t);
   else if (screen === 'run') { // whose machine: all the players' tokens
-    for (let i = 0; i < s.players; i++) token(ctx, LW - 40 - i * 46, 36, 18, s.players - 1 - i);
+    for (let i = 0; i < s.players; i++) token(ctx, SAFE.x1 - 24 - i * 46, MY + 25, 18, s.players - 1 - i);
+    mark('tokens', SAFE.x1 - 42 - (s.players - 1) * 46, MY + 7, (s.players - 1) * 46 + 36, 36);
   }
   if (screen === 'rewind') {
     ctx.fillStyle = 'rgba(120,140,230,0.2)'; ctx.fillRect(0, 0, LW, LH);
     for (let y = 0; y < LH; y += 6) { ctx.fillStyle = 'rgba(255,255,255,0.03)'; ctx.fillRect(0, y, LW, 2); }
-    ctx.fillStyle = C.cream; for (let i = 0; i < 2; i++) { const x = LW - 70 + i * 34; ctx.beginPath(); ctx.moveTo(x, 34); ctx.lineTo(x - 30, 56); ctx.lineTo(x, 78); ctx.fill(); }
+    ctx.fillStyle = C.cream; for (let i = 0; i < 2; i++) { const x = SAFE.x1 - 20 - (1 - i) * 34; ctx.beginPath(); ctx.moveTo(x, 40); ctx.lineTo(x - 30, 62); ctx.lineTo(x, 84); ctx.fill(); }
+    mark('rewind', SAFE.x1 - 84, 40, 64, 44);
   }
   if (screen === 'win') drawWinOverlay(ctx, t, view.since || 0, view.par);
 }
+function toScreen(wx, wy, vr) { return { x: (wx - cam.x) * cam.z + LW / 2, y: (wy - cam.y) * cam.z + (vr.top + vr.bottom) / 2 }; }
 
 // ---------- teaching: intro, habit bubbles, spotlight ----------
 
@@ -1096,6 +1311,20 @@ export function drawBubble(ctx, kind, a, t, since, sc) {
       ctx.globalAlpha = 1;
     }
     line(ctx, [0, -52, 0, f + 2], 'rgba(247,234,208,0.35)', 2);
+  } else if (kind === 'lift') { // a ball rolls into the basket; the basket rises through the ceiling; the ball rolls on upstairs
+    rr(ctx, -W / 2, -8, W, 8, 0, C.beam); // the floor between the two storeys
+    rr(ctx, -16, -8, 32, 8, 0, '#2a2030');
+    line(ctx, [0, -46, 0, -8], '#e8d7b0', 2); drawPulley(ctx, 0, -56, 0.7);
+    const inb = 0.38, upT = 0.62;
+    const k = ease(seg(p, inb, upT));
+    const bf = lerp(f, -8, k);
+    let bxx, byy;
+    if (p < inb) { bxx = lerp(-90, 0, seg(p, 0.04, inb)); byy = f - 11; }
+    else if (p < upT) { bxx = 0; byy = bf - 16; }
+    else { bxx = lerp(0, 70, ease(seg(p, upT, 0.95))); byy = -8 - 11; }
+    mini(ctx, 0, bf, 0.85, () => drawBasket(ctx, 0, 0, 1));
+    drawBall(ctx, bxx, byy - 2, 12, bxx / 7);
+    if (p > inb && p < upT) { ctx.fillStyle = C.lamp; ctx.globalAlpha = 0.8; for (let i = 0; i < 2; i++) { const yy = -24 - ((p * 260 + i * 18) % 30); ctx.beginPath(); ctx.moveTo(-34, yy); ctx.lineTo(-27, yy + 9); ctx.lineTo(-41, yy + 9); ctx.fill(); } ctx.globalAlpha = 1; }
   } else if (kind === 'baby') { // a loud bang near the crib makes the baby cry
     const cry = p > 0.42;
     mini(ctx, 40, f + 4, 0.8, () => { drawCrib(ctx, 0, 0); drawBaby(ctx, 0, 0, cry ? 'crying' : 'asleep', t); });

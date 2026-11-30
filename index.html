@@ -8,12 +8,19 @@ canvas{display:block;width:100vw;height:56.25vw;max-height:100vh;max-width:177.7
 </style>
 </head><body><canvas id="c" width="1920" height="1080"></canvas>
 <script type="module">
-import { createState, legalPlacements, place, undo, lastPlacer, startRun, step, resetRun, hint, levelList, explain, tourStops, reaction } from './src/engine.js';
-import { render, trayFor, cameraOf } from './src/render.js';
+import { createState, legalPlacements, place, undo, lastPlacer, startRun, step, resetRun, hint, levelList, explain, tourStops, reaction, LEVEL_LIST } from './src/engine.js';
+import { render, trayFor, cameraOf, hudRects, SAFE, ENDING, SETTINGS_SLOTS } from './src/render.js';
 import { CONFIG } from './src/config.js';
-import { unlock, sfx, eventSound, setMuted, isMuted, ambience } from './src/audio.js';
+import { unlock, sfx, eventSound, setMuted, isMuted, ambience, setVolume, getVolume } from './src/audio.js';
 
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+// The canvas backing store follows its on-screen size (crisp at 1280x720 and 1920x1080 alike).
+function fitCanvas() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(320, Math.round(r.width * d)), h = Math.round(w * 9 / 16);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+}
+addEventListener('resize', fitCanvas); fitCanvas();
 const SEED = 1;
 const HOUSES = levelList();
 let players = CONFIG.players, playersSel = CONFIG.players, pickerSel = 1, house = 0;
@@ -24,8 +31,9 @@ const fails = HOUSES.map(() => 0);
 let solved = HOUSES.map(() => false);
 let parSolved = HOUSES.map(() => false); // the second star: solved in par pieces or fewer
 let winPar = null; // {n, used, got} for the win screen
+let volume = CONFIG.volume; // 0..5 (settings card)
 const OLD_ORDER = ['cottage', 'tallhouse', 'bighouse']; // Milestone 2 saved a 3-entry array in this order
-try {
+try { // v4 {v, solved, par, volume}; v3 {v, solved, par}; v2 {v, solved}; Milestone 2: a 3-entry array
   const saved = JSON.parse(localStorage.getItem(CONFIG.storageKey) || 'null');
   const byId = {};
   if (Array.isArray(saved)) saved.forEach((v, i) => { if (v && OLD_ORDER[i]) byId[OLD_ORDER[i]] = true; });
@@ -33,13 +41,18 @@ try {
   solved = HOUSES.map((h) => byId[h.id] === true);
   const parById = saved && !Array.isArray(saved) && saved.par && typeof saved.par === 'object' ? saved.par : {}; // v2 saves have no par: no second stars yet
   parSolved = HOUSES.map((h) => parById[h.id] === true && byId[h.id] === true);
+  if (saved && typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 5) volume = Math.round(saved.volume);
 } catch (e) { /* storage blocked or unreadable: session only */ }
+setVolume(volume);
 let seen = { intro: {}, habits: {} };
 try { const sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); if (sv && sv.intro && sv.habits) seen = sv; } catch (e) { /* session only */ }
 let tour = [], tourIdx = 0, tourT = 0, lastExplain = null, ghost = null, ghostT = 0;
+// Milestone 4: settings card, attract mode, ending
+const SETTINGS_IDX = HOUSES.length + 1; // picker: 0 players, 1..8 houses, 9 settings
+let settingsSel = 0, resetT = -1e9, volumeT = -1e9, lastInputT = performance.now(), attract = null, attractNext = 1;
 const ui = { mode: 'tray', tray: 0, trayList: trayFor(state), cells: [], cellIdx: 0, sel: null, hold: 0, holdKind: '', muted: false, full: false };
 
-function saveSolved() { const o = { v: 3, solved: {}, par: {} }; HOUSES.forEach((h, i) => { if (solved[i]) o.solved[h.id] = true; if (parSolved[i]) o.par[h.id] = true; }); try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(o)); } catch (e) { /* session only */ } }
+function saveSolved() { const o = { v: 4, solved: {}, par: {}, volume }; HOUSES.forEach((h, i) => { if (solved[i]) o.solved[h.id] = true; if (parSolved[i]) o.par[h.id] = true; }); try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(o)); } catch (e) { /* session only */ } }
 function saveSeen() { try { localStorage.setItem(CONFIG.seenKey, JSON.stringify(seen)); } catch (e) { /* session only */ } }
 // The intro and the "meet the house" tour. First visit: the goal, then only habits not toured
 // before. The help slot replays everything.
@@ -68,10 +81,24 @@ function startHouse(i) {
   if (!seen.intro[HOUSES[i].id]) startTeach(false); else setScreen('build');
 }
 function toPicker() { pickerSel = 1 + firstUnsolved(); snap = true; setScreen('picker'); }
+function resetProgress() {
+  solved = HOUSES.map(() => false); parSolved = HOUSES.map(() => false); for (let i = 0; i < fails.length; i++) fails[i] = 0;
+  seen = { intro: {}, habits: {} }; saveSeen(); saveSolved(); resetT = performance.now(); play('rewind');
+}
+// Attract mode: a house builds itself from a known solution, then runs; then the next house.
+function startAttract(i) {
+  const idx = i % HOUSES.length;
+  attract = { house: idx, pieces: LEVEL_LIST[idx].solutions[0], n: 0, t: performance.now(), phase: 'build' };
+  state = createState(SEED, idx, { players: 1 }); prev = null; history = []; tickAcc = 0; snap = true; setScreen('attract');
+}
+function leaveAttract() { attract = null; state = createState(SEED, 0, { players }); prev = null; snap = true; setScreen('title'); }
+function startEnding() { state = resetRun(state); prev = null; snap = true; play('hush'); setScreen('ending'); }
+const endingSince = (now) => (now - screenT) * speed;
 
 function move(d) {
   if (screen === 'players') { playersSel = ((playersSel - 1 + d + 4) % 4) + 1; play('tick'); return; }
-  if (screen === 'picker') { pickerSel = (pickerSel + d + HOUSES.length + 1) % (HOUSES.length + 1); play('tick'); return; }
+  if (screen === 'picker') { pickerSel = (pickerSel + d + SETTINGS_IDX + 1) % (SETTINGS_IDX + 1); play('tick'); return; }
+  if (screen === 'settings') { settingsSel = (settingsSel + d + SETTINGS_SLOTS.length) % SETTINGS_SLOTS.length; holdStart = 0; ui.hold = 0; play('tick'); return; }
   if (screen !== 'build') return;
   if (ui.mode === 'tray') ui.tray = (ui.tray + d + ui.trayList.length) % ui.trayList.length;
   else { ui.cellIdx = (ui.cellIdx + d + ui.cells.length) % ui.cells.length; updateGhost(); }
@@ -94,9 +121,18 @@ function press() {
   if (screen === 'picker') {
     play('pop');
     if (pickerSel === 0) { playersSel = players; setScreen('players'); return; }
+    if (pickerSel === SETTINGS_IDX) { settingsSel = 0; setScreen('settings'); return; }
     startHouse(pickerSel - 1); return;
   }
-  if (screen === 'win') { if (performance.now() - screenT > 1200) { play('pop'); toPicker(); } return; }
+  if (screen === 'settings') {
+    const k = SETTINGS_SLOTS[settingsSel];
+    if (k === 'quieter' || k === 'louder') { volume = Math.max(0, Math.min(5, volume + (k === 'louder' ? 1 : -1))); setVolume(volume); saveSolved(); volumeT = performance.now(); play('pop'); }
+    else if (k === 'reset') { holdStart = performance.now(); ui.holdKind = 'reset'; }
+    else { play('pop'); snap = true; pickerSel = SETTINGS_IDX; setScreen('picker'); }
+    return;
+  }
+  if (screen === 'win') { if (performance.now() - screenT > 1200) { play('pop'); if (house === HOUSES.length - 1) startEnding(); else toPicker(); } return; }
+  if (screen === 'ending') { if (endingSince(performance.now()) > 600) { play('pop'); toPicker(); } return; } // the button skips
   if (screen === 'intro' || screen === 'tour') { play('tap'); endTeach(); return; } // the button skips
   if (screen !== 'build') return;
   if (ui.mode === 'cell') {
@@ -128,6 +164,8 @@ function updateGhost() {
 }
 
 function input(name, down = true) {
+  lastInputT = performance.now();
+  if (screen === 'attract') { if (name === 'button') buttonDown = down; if (down) leaveAttract(); return; } // any input leaves the demo
   if (name === 'left' && down) move(-1);
   else if (name === 'right' && down) move(1);
   else if (name === 'button') {
@@ -163,11 +201,11 @@ function pollPad() {
 
 function currentHint() { return screen === 'build' && fails[house] >= CONFIG.hintAfterFails ? hint(state) : null; }
 
-function advance() {
+function advance(quiet) {
   prev = state;
   state = step(state);
   history.push(state);
-  for (const e of state.events) if (e.tick === state.tick && eventSound[e.type]) play(eventSound[e.type]);
+  if (!quiet) for (const e of state.events) if (e.tick === state.tick && eventSound[e.type]) play(eventSound[e.type]);
 }
 
 let last = performance.now();
@@ -198,6 +236,32 @@ function frame(now) {
       }
       else { beat = state.result === 'woke' ? 'woke' : 'shrug'; lastExplain = explain(state); play(beat === 'woke' ? 'gasp' : 'thud'); setScreen('beat'); }
     }
+  } else if (screen === 'title') {
+    if (now - Math.max(lastInputT, screenT) > CONFIG.attractMs / speed) startAttract(attractNext++);
+  } else if (screen === 'attract') {
+    const a = attract;
+    if (a.phase === 'build') {
+      if (now - a.t > CONFIG.attractPieceMs / speed) {
+        a.t = now;
+        if (a.n < a.pieces.length) { state = place(state, a.pieces[a.n]); a.n++; }
+        else { state = startRun(state); prev = null; history = [state]; tickAcc = 0; a.phase = 'run'; }
+      }
+    } else if (a.phase === 'run') {
+      const ms = CONFIG.tickMs / speed;
+      tickAcc += dt;
+      while (tickAcc >= ms && state.phase === 'run') { tickAcc -= ms; advance(true); }
+      alpha = Math.min(1, tickAcc / ms);
+      if (state.phase === 'done' && alpha >= 1) { a.phase = 'hold'; a.t = now; }
+    } else if (now - a.t > CONFIG.attractHoldMs / speed) startAttract(a.house + 1);
+  } else if (screen === 'settings') {
+    if (holdStart && ui.holdKind === 'reset' && SETTINGS_SLOTS[settingsSel] === 'reset') {
+      ui.hold = Math.min(1, (now - holdStart) / CONFIG.holdMs);
+      if (ui.hold >= 1) { holdStart = 0; ui.hold = 0; ui.holdKind = ''; resetProgress(); }
+    }
+  } else if (screen === 'win') {
+    if (house === HOUSES.length - 1 && now - screenT > CONFIG.endingAfterWinMs / speed) startEnding();
+  } else if (screen === 'ending') {
+    if (endingSince(now) > ENDING.total) toPicker();
   } else if (screen === 'intro') {
     if (now - screenT > CONFIG.introMs / speed) { if (tour.length) { tourIdx = 0; tourT = now; play('pop'); setScreen('tour'); } else endTeach(); }
   } else if (screen === 'tour') {
@@ -213,8 +277,10 @@ function frame(now) {
   ambience(true, screen === 'run' || screen === 'beat' ? 0.35 : 1);
   const ex = lastExplain && (screen === 'beat' || (screen === 'build' && lastExplain.parts === state.parts.length)) ? lastExplain : null;
   const stop = screen === 'tour' ? tour[tourIdx] : null;
-  render(ctx, { screen, state, prev, alpha, ui, time: now, beat, w: cv.width, h: cv.height, players, playersSel, pickerSel, solved, parSolved, par: screen === 'win' ? winPar : null, hint: currentHint(), since: now - screenT, snap,
-    explain: ex, stop, stops: tour, stopIdx: tourIdx, stopSince: now - tourT, ghostBubble: screen === 'build' ? ghost : null, ghostSince: now - ghostT });
+  const rs = screen === 'attract' ? (attract.phase === 'build' ? 'build' : 'run') : screen;
+  render(ctx, { screen: rs, attract: screen === 'attract', state, prev, alpha, ui, time: now, beat, w: cv.width, h: cv.height, players, playersSel, pickerSel, solved, parSolved, par: screen === 'win' ? winPar : null, hint: currentHint(), since: screen === 'ending' ? endingSince(now) : now - screenT, snap,
+    explain: ex, stop, stops: tour, stopIdx: tourIdx, stopSince: now - tourT, ghostBubble: screen === 'build' ? ghost : null, ghostSince: now - ghostT,
+    volume, settingsSel, resetHold: screen === 'settings' && ui.holdKind === 'reset' ? ui.hold : 0, resetFlash: now - resetT, volumeFlash: now - volumeT });
   snap = false;
   requestAnimationFrame(frame);
 }
@@ -226,7 +292,15 @@ window.__game = {
   get beat() { return beat; },
   get players() { return players; },
   get playersSel() { return playersSel; },
-  get pickerSel() { return pickerSel; }, // 0 = players card, 1..6 = houses
+  get pickerSel() { return pickerSel; }, // 0 = players card, 1..8 = houses, 9 = settings card
+  get settingsSel() { return SETTINGS_SLOTS[settingsSel]; }, // 'quieter' | 'louder' | 'reset' | 'back'
+  get volume() { return volume; }, get audioVolume() { return getVolume(); },
+  get resetHold() { return screen === 'settings' && ui.holdKind === 'reset' ? ui.hold : 0; },
+  get attract() { return attract ? { house: attract.house, phase: attract.phase, pieces: attract.n } : null; },
+  get endingSince() { return screen === 'ending' ? endingSince(performance.now()) : null; },
+  get hud() { return hudRects(); }, // HUD rectangles drawn last frame, logical 960x540 units
+  get safe() { return SAFE; },
+  get canvas() { return { w: cv.width, h: cv.height }; },
   get tour() { return tour.map((st) => st.bubble); }, // habits in the current intro/tour
   get tourStop() { return screen === 'tour' && tour[tourIdx] ? tour[tourIdx].bubble : null; },
   get explain() { return lastExplain; }, // why the last run failed (engine explain())

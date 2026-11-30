@@ -1,5 +1,5 @@
 /*
-Midnight Snack - deterministic rules engine (Milestone 3).
+Midnight Snack - deterministic rules engine (Milestone 4).
 
 Pure rules only: no rendering, no host APIs, no randomness except the seeded
 PRNG below, no clock. Integer grid, one fixed tick per step. Plain objects and
@@ -7,7 +7,7 @@ arrays only, so it can be ported to Roku BrightScript.
 
 HEADLESS API (all functions return NEW state objects; inputs are never mutated)
   createState(seed, level?, opts?)  -> state in phase 'build'. level: a level object, a level
-                                      id ('cottage'), or an index into LEVEL_LIST (0, 1, 2).
+                                      id ('cottage'), or an index into LEVEL_LIST (0 to 7).
                                       Defaults to LEVEL_1. opts.players 1..4 (default 2).
   legalPlacements(state)            -> [{type, x, y}] legal for the current player now.
   place(state, {type, x, y})        -> new state; the piece belongs to state.turn and the
@@ -27,18 +27,19 @@ HEADLESS API (all functions return NEW state objects; inputs are never mutated)
   routeOf(state)                    -> route tag of a finished run, e.g.
                                       'tip:cat door:string carry:roll stairs mouse'.
   stateHash(state)                  -> stable 8-hex FNV-1a hash of canonical state JSON.
-  levelList()                       -> [{index, id, w, h, budget, floors}] in play order.
+  levelList()                       -> [{index, id, w, h, budget, floors, par}] in play order.
   explain(state)                    -> for a finished run: {result, reason, bubble, x, y, spot, also,
                                       event} naming the link that never happened (teaching pass).
   tourStops(state)                  -> [{bubble, who, x, y}] the habits worth showing in this house.
   reaction(state, {type, x, y})     -> {bubble, who, x, y} for the creature that would react to a
                                       piece put there, or null.
-  LEVEL_LIST, LEVELS, LEVEL_0, LEVEL_1, PART_TYPES, mulberry32 are exported too.
+  LEVEL_LIST, LEVELS, LEVEL_0 to LEVEL_7, PART_TYPES, mulberry32 are exported too.
 
 PART TYPES: 'rampR', 'rampL' (sets roll direction, power 3), 'string' (tripwire tied to the
 adjacent closed door: anything entering its cell opens the door quietly), 'ball' (an item;
 may sit on a ramp), 'dot' (red-dot lamp), 'mouse' (wind-up toy mouse: an item the cat chases),
-'wedge' (door wedge, Milestone 3: goes beside any door and holds it just as it is; see HABITS).
+'wedge' (door wedge, Milestone 3: goes beside any door and holds it just as it is; see HABITS),
+'basket' (basket lift, Milestone 4: a basket on a rope; the first thing rolling into it goes up one floor).
 
 GRID: x 0..w-1, y 0..h-1 (y 0 is the top floor). A door sits between cell x and x+1 on
 floor y. Stairs {x, y} join (x, y) (the stair head, a hole nobody builds on) to (x, y+1).
@@ -68,6 +69,9 @@ HABITS
   wedge:  anything rolling into its cell stops there softly (wedgeStop, noise 0). A closed door
           with a wedge stays shut: the dog and the grown-up rattle it once (rattle, noise 1) and
           wait; a string tied to it rattles instead of opening it.
+  basket: (the basket lift) the first item rolling into its cell is hoisted to the cell above (lift,
+          noise 1) and keeps rolling in the same direction with power liftPower. Once only: after
+          that the cell is empty. It never sits under a stair head or the jar.
 Seed: only cosmetic values (snore rhythm) come from the PRNG, so outcomes never depend on it.
 */
 
@@ -91,10 +95,10 @@ function nextRand(s) {
   return (t ^ (t >>> 14)) >>> 0;
 }
 
-export const PART_TYPES = ['rampR', 'rampL', 'string', 'ball', 'dot', 'mouse', 'wedge'];
+export const PART_TYPES = ['rampR', 'rampL', 'string', 'ball', 'dot', 'mouse', 'wedge', 'basket'];
 
-const BASE_NOISE = { jarTip: 1, knock: 1, thud: 2, stringPull: 1, creak: 3, yowl: 3, cry: 3, tumble: 1, squeak: 1, rattle: 1, wedgeStop: 0, doorOpen: 0, plop: 0, dogWake: 0, pickUp: 0, drop: 0, catWake: 0, hush: 0, stairs: 0 };
-const DEFAULTS = { dogView: 1, babyHear: 4, babyThreshold: 2, rampPower: 3, knockPower: 2, jarPower: 2, stairPower: 2, quietLimit: 8, tickLimit: 240, stairs: [], solutions: [] };
+const BASE_NOISE = { jarTip: 1, knock: 1, thud: 2, stringPull: 1, creak: 3, yowl: 3, cry: 3, tumble: 1, squeak: 1, rattle: 1, wedgeStop: 0, lift: 1, doorOpen: 0, plop: 0, dogWake: 0, pickUp: 0, drop: 0, catWake: 0, hush: 0, stairs: 0 };
+const DEFAULTS = { dogView: 1, babyHear: 4, babyThreshold: 2, rampPower: 3, knockPower: 2, jarPower: 2, stairPower: 2, liftPower: 2, quietLimit: 8, tickLimit: 240, stairs: [], solutions: [] };
 
 function makeLevel(o) {
   const L = Object.assign({}, DEFAULTS, o);
@@ -233,8 +237,62 @@ export const LEVEL_5 = makeLevel({
   ],
 });
 
-export const LEVEL_LIST = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5];
-export const LEVELS = { littlehouse: LEVEL_0, cottage: LEVEL_1, tallhouse: LEVEL_2, bighouse: LEVEL_3, crookedhouse: LEVEL_4, towerhouse: LEVEL_5 };
+// House 7: the mill house (Milestone 4). Introduces the basket lift. The kids sleep upstairs;
+// the jar leans towards the shut nursery door, so a ramp must turn the cookie back before it
+// thuds there. Then either the basket hoists it up into the kids' room, or a second ramp rolls it
+// to the dog, who carries it up the stairs and creaks the kids' door.
+export const LEVEL_6 = makeLevel({
+  id: 'millhouse', w: 10, h: 2,
+  rooms: [
+    { id: 'attic', kind: 'attic', y: 0, x0: 0, x1: 1 }, { id: 'landing', kind: 'landing', y: 0, x0: 2, x1: 2 },
+    { id: 'kids', kind: 'kids', y: 0, x0: 3, x1: 6 }, { id: 'parents', kind: 'parents', y: 0, x0: 7, x1: 9 },
+    { id: 'hall', kind: 'hall', y: 1, x0: 0, x1: 2 }, { id: 'kitchen', kind: 'kitchen', y: 1, x0: 3, x1: 7 },
+    { id: 'nursery', kind: 'nursery', y: 1, x0: 8, x1: 9 },
+  ],
+  doors: [{ id: 'kidsDoor', x: 2, y: 0, open: false }, { id: 'parentsDoor', x: 6, y: 0, open: true },
+    { id: 'kitchenDoor', x: 2, y: 1, open: true }, { id: 'nurseryDoor', x: 7, y: 1, open: false }],
+  stairs: [{ x: 2, y: 0 }],
+  jar: { x: 6, y: 1, dir: 1 }, goal: { x: 3, y: 0 }, buildFloors: [1],
+  creatures: [{ id: 'cat', kind: 'cat', x: 5, y: 1 }, { id: 'dog', kind: 'dog', x: 1, y: 1 }, { id: 'baby', kind: 'baby', x: 9, y: 1 }, { id: 'parent', kind: 'parent', x: 8, y: 0 }],
+  inventory: { rampR: 1, rampL: 2, ball: 1, dot: 1, basket: 1 },
+  budget: 4, par: 3,
+  solutions: [
+    [P('dot', 6, 1), P('rampL', 7, 1), P('basket', 4, 1)],
+    [P('dot', 6, 1), P('rampL', 7, 1), P('rampL', 4, 1)],
+    [P('dot', 0, 1), P('rampL', 7, 1), P('ball', 7, 1), P('basket', 4, 1)],
+  ],
+});
+
+// House 8: the moon house (Milestone 4, the finale). Everything at once: the kids sleep upstairs,
+// the jar is at the far end of the kitchen behind a shut door, the baby sleeps by an open nursery
+// door. Routes: a string opens the kitchen door and the basket lifts the cookie (red dot or toy
+// mouse); the dog carries it up the stairs; a ball sends the dog to creak the door open first;
+// or the toy mouse rolls into the crib so the grown-up comes down and opens the door quietly.
+export const LEVEL_7 = makeLevel({
+  id: 'moonhouse', w: 12, h: 2,
+  rooms: [
+    { id: 'attic', kind: 'attic', y: 0, x0: 0, x1: 1 }, { id: 'kids', kind: 'kids', y: 0, x0: 2, x1: 5 },
+    { id: 'landing', kind: 'landing', y: 0, x0: 6, x1: 6 }, { id: 'parents', kind: 'parents', y: 0, x0: 7, x1: 11 },
+    { id: 'nursery', kind: 'nursery', y: 1, x0: 0, x1: 1 }, { id: 'hall', kind: 'hall', y: 1, x0: 2, x1: 5 }, { id: 'kitchen', kind: 'kitchen', y: 1, x0: 6, x1: 11 },
+  ],
+  doors: [{ id: 'kidsDoor', x: 5, y: 0, open: false }, { id: 'parentsDoor', x: 6, y: 0, open: true },
+    { id: 'nurseryDoor', x: 1, y: 1, open: true }, { id: 'kitchenDoor', x: 5, y: 1, open: false }],
+  stairs: [{ x: 6, y: 0 }],
+  jar: { x: 10, y: 1, dir: -1 }, goal: { x: 3, y: 0 }, buildFloors: [1],
+  creatures: [{ id: 'cat', kind: 'cat', x: 11, y: 1 }, { id: 'dog', kind: 'dog', x: 2, y: 1 }, { id: 'baby', kind: 'baby', x: 0, y: 1 }, { id: 'parent', kind: 'parent', x: 9, y: 0 }],
+  inventory: { rampL: 2, rampR: 1, string: 1, ball: 1, dot: 1, mouse: 1, wedge: 1, basket: 1 },
+  budget: 5, par: 4,
+  solutions: [
+    [P('dot', 8, 1), P('rampL', 7, 1), P('string', 6, 1), P('basket', 4, 1)],
+    [P('mouse', 7, 1), P('rampL', 8, 1), P('string', 6, 1), P('basket', 5, 1)],
+    [P('dot', 7, 1), P('rampL', 8, 1), P('string', 6, 1), P('rampL', 5, 1)],
+    [P('dot', 6, 1), P('rampL', 8, 1), P('ball', 3, 1), P('basket', 5, 1)],
+    [P('rampL', 8, 1), P('rampL', 3, 1), P('mouse', 3, 1), P('basket', 5, 1)],
+  ],
+});
+
+export const LEVEL_LIST = [LEVEL_0, LEVEL_1, LEVEL_2, LEVEL_3, LEVEL_4, LEVEL_5, LEVEL_6, LEVEL_7];
+export const LEVELS = { littlehouse: LEVEL_0, cottage: LEVEL_1, tallhouse: LEVEL_2, bighouse: LEVEL_3, crookedhouse: LEVEL_4, towerhouse: LEVEL_5, millhouse: LEVEL_6, moonhouse: LEVEL_7 };
 
 export function levelList() {
   return LEVEL_LIST.map((L, index) => ({ index, id: L.id, w: L.w, h: L.h, budget: L.budget, floors: L.buildFloors.slice(), par: L.par }));
@@ -283,6 +341,7 @@ function initMachine(s) {
   s.failedAtTick = -1;
   s.failedEvent = null;
   s.overEvent = null;
+  if (L.inventory.basket !== undefined) s.lifted = []; // ids of baskets that have gone up (Milestone 4 houses only)
 }
 
 // ---------- building ----------
@@ -304,6 +363,7 @@ function doorForWedge(L, x, y) { // any door, open or closed, beside this cell
   return null;
 }
 function wedged(s, doorId) { for (const p of s.parts) if (p.type === 'wedge' && p.door === doorId) return true; return false; }
+function basketAt(s, x, y) { for (const p of s.parts) if (p.type === 'basket' && p.x === x && p.y === y) return p; return null; }
 function wedgeAt(s, x, y) { for (const p of s.parts) if (p.type === 'wedge' && p.x === x && p.y === y) return p; return null; }
 // A creature (or a string) pushes a wedged door: it rattles once and stays shut.
 function rattle(s, who, d, x, y) {
@@ -322,6 +382,7 @@ function cellLegal(s, type, x, y) {
   if (here.length !== 0) return false;
   if (type === 'string') return !!doorForString(L, x, y);
   if (type === 'wedge') return !!doorForWedge(L, x, y);
+  if (type === 'basket') return y >= 1 && !stairHead(L, x, y - 1) && !(x === L.jar.x && y - 1 === L.jar.y);
   return type === 'rampR' || type === 'rampL';
 }
 
@@ -625,6 +686,15 @@ function arrive(s, it, fromStairs) {
   }
   if (it.x === L.goal.x && it.y === L.goal.y) { it.state = 'goal'; it.dir = 0; it.power = 0; emit(s, 'plop', it.x, it.y, it.id); return; }
   if (wedgeAt(s, it.x, it.y)) { it.state = 'rest'; it.power = 0; it.dir = 0; emit(s, 'wedgeStop', it.x, it.y, it.id); return; }
+  const bk = s.lifted ? basketAt(s, it.x, it.y) : null;
+  if (bk && s.lifted.indexOf(bk.id) < 0) { // the basket lift: up one floor, once
+    s.lifted.push(bk.id);
+    it.y -= 1; it.power = L.liftPower;
+    if (!it.dir) it.dir = 1;
+    emit(s, 'lift', it.x, it.y, it.id, 0, 'basket' + bk.id);
+    arrive(s, it, true);
+    return;
+  }
   if (!fromStairs && stairHead(L, it.x, it.y)) {
     it.y += 1; it.power = L.stairPower;
     emit(s, 'tumble', it.x, it.y, it.id);
@@ -706,6 +776,7 @@ export function routeOf(s) {
   for (let i = 0; i < L.stairs.length; i++) if (ev.some((e) => e.type === 'tumble' && e.who === 'cookie' && e.x === L.stairs[i].x)) tag += L.stairs.length > 1 ? ' stairs' + (i + 1) : ' stairs';
   if (ev.some((e) => e.type === 'squeak' || (e.who && e.who.indexOf('mouse') === 0))) tag += ' mouse';
   if (ev.some((e) => e.type === 'wedgeStop')) tag += ' wedge';
+  if (ev.some((e) => e.type === 'lift' && e.who === 'cookie')) tag += ' lift';
   return tag;
 }
 
@@ -756,6 +827,11 @@ export function explain(s) {
   // the dog (or a string) pushed a wedged door that stayed shut
   const held = ev.find((e) => e.type === 'rattle' && (e.who === 'dog' || e.who === 'string'));
   if (held && cookie.state !== 'goal') return wedgeMk('doorWedged', held, held.who === 'dog' && dog ? at(dog) : at(cookie));
+  // the basket lift (Milestone 4): something else rode it up first, and the cookie was left behind
+  const took = ev.find((e) => e.type === 'lift' && e.who !== 'cookie');
+  if (took && !ev.some((e) => e.type === 'lift' && e.who === 'cookie') && (cookie.state === 'rest' || cookie.state === 'roll') && cookie.y === took.y + 1) {
+    return mk('liftTaken', 'lift', { x: took.x, y: took.y + 1 }, at(cookie), null, { type: 'lift', x: took.x, y: took.y, noise: took.noise, who: took.who });
+  }
   if (cookie.state === 'rest' || cookie.state === 'roll') {
     for (const d of L.doors) { // closed at the start (it may have been opened after the cookie stopped)
       if (d.open || d.y !== cookie.y || (d.x !== cookie.x && d.x + 1 !== cookie.x)) continue;
@@ -790,6 +866,11 @@ export function tourStops(s) {
     for (const d of L.doors) { if (d.y !== L.jar.y && L.buildFloors.indexOf(d.y) < 0) continue; const dist = Math.abs(d.x - L.jar.x) + (d.open ? 0 : 20) + (d === door ? 40 : 0); if (dist < wb) { wb = dist; wd = d; } }
     if (wd) out.push({ bubble: 'wedge', who: wd.id, x: wd.x, y: wd.y });
   }
+  if (L.inventory.basket !== undefined) { // where the first listed solution hangs its basket
+    let b = null;
+    for (const sol of L.solutions) { for (const p of sol) if (p.type === 'basket') { b = p; break; } if (b) break; }
+    if (b) out.push({ bubble: 'lift', who: 'basket', x: b.x, y: b.y });
+  }
   if (baby) out.push({ bubble: 'baby', who: 'baby', x: baby.x, y: baby.y });
   if (parent) out.push({ bubble: 'meter', who: 'parent', x: parent.x, y: parent.y });
   return out;
@@ -810,6 +891,7 @@ export function reaction(s, pl) {
   if (pl.type === 'ball' && pl.y === L.jar.y && rampAt(s, pl.x, pl.y) === sign(L.jar.x - pl.x)) return { bubble: 'tip', who: 'jar', x: L.jar.x, y: L.jar.y };
   if (pl.type === 'string') { const d = doorForString(L, pl.x, pl.y); if (d) return { bubble: 'door', who: d.id, x: d.x, y: d.y }; }
   if (pl.type === 'wedge') { const d = doorForWedge(L, pl.x, pl.y); if (d) return { bubble: 'wedge', who: d.id, x: d.x, y: d.y }; }
+  if (pl.type === 'basket') return { bubble: 'lift', who: 'basket', x: pl.x, y: pl.y };
   return null;
 }
 

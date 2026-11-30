@@ -10,14 +10,18 @@ export function unlock() {
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return;
   ac = new AC();
-  master = ac.createGain(); master.gain.value = muted ? 0 : 0.55; master.connect(ac.destination);
+  master = ac.createGain(); master.gain.value = gainFor(); master.connect(ac.destination);
   const verb = ac.createConvolver(); verb.buffer = impulse(1.6); const wet = ac.createGain(); wet.gain.value = 0.28;
   verb.connect(wet); wet.connect(master);
   fx = ac.createGain(); fx.connect(master); fx.connect(verb);
   amb = ac.createGain(); amb.gain.value = 0.0; amb.connect(master); amb.connect(verb);
   startWind();
 }
-export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(m ? 0 : 0.55, ac.currentTime, 0.05); }
+let volume = 4; // 0..5 (Milestone 4 settings card); 4 is the Milestone 3 loudness
+const gainFor = () => (muted ? 0 : 0.55 * volume / 4);
+export function setMuted(m) { muted = m; if (master) master.gain.setTargetAtTime(gainFor(), ac.currentTime, 0.05); }
+export function setVolume(v) { volume = Math.max(0, Math.min(5, v | 0)); if (master) master.gain.setTargetAtTime(gainFor(), ac.currentTime, 0.05); }
+export function getVolume() { return volume; }
 export function isMuted() { return muted; }
 
 function impulse(sec) {

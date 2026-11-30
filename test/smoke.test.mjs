@@ -63,8 +63,8 @@ try {
 
   // --- Milestone 2 + teaching pass: four houses (the teaching house first; createState defaults to the cottage) ---
   const list = levelList();
-  assert.equal(list.length, 6, 'six houses (Milestone 3)');
-  assert.deepEqual(list.map((l) => l.id), ['littlehouse', 'cottage', 'tallhouse', 'bighouse', 'crookedhouse', 'towerhouse']);
+  assert.equal(list.length, 8, 'eight houses (Milestone 4)');
+  assert.deepEqual(list.map((l) => l.id), ['littlehouse', 'cottage', 'tallhouse', 'bighouse', 'crookedhouse', 'towerhouse', 'millhouse', 'moonhouse']);
   assert.equal(createState(1).levelId, 'cottage', 'default level is still the cottage');
   assert.ok(list[3].budget < list[1].budget && list[3].budget < list[2].budget, 'the big house has the tightest budget of the M2 houses');
   assert.equal(createState(1, 2).levelId, 'tallhouse'); assert.equal(createState(1, 'bighouse').levelId, 'bighouse'); assert.equal(createState(1, LEVEL_LIST[3]).levelId, 'bighouse');
@@ -150,7 +150,7 @@ try {
   assert.equal(reaction(createState(1, 1), { type: 'dot', x: 6, y: 1 }), null, 'the cat cannot see past the closed door');
   assert.equal(reaction(createState(1, 3), { type: 'mouse', x: 4, y: 0 }).bubble, 'catMouse');
   // --- Milestone 3: the door wedge, houses 5 and 6, par ---
-  assert.equal(PART_TYPES[PART_TYPES.length - 1], 'wedge', 'wedge is a new part type, added last');
+  assert.equal(PART_TYPES[PART_TYPES.length - 2], 'wedge', 'wedge is the Milestone 3 part type');
   for (let li = 0; li < 4; li++) assert.ok(!legalPlacements(createState(1, li)).some((p) => p.type === 'wedge'), 'no wedge in the four older houses');
   const H5 = 4, H6 = 5;
   const run5 = (ps) => runToEnd(mk(H5, ps.map(([t, x]) => ({ type: t, x, y: 1 }))));
@@ -229,7 +229,7 @@ try {
     assert.ok(tourStops(createState(1, li)).some((t) => t.bubble === 'wedge'), L.id + ' tour shows the wedge habit');
   }
   // par: stored in level data, equal to the solver's minimum (no smaller winning set exists)
-  assert.deepEqual(list.map((l) => l.par), [1, 2, 3, 3, 3, 3], 'par per house');
+  assert.deepEqual(list.map((l) => l.par).slice(0, 6), [1, 2, 3, 3, 3, 3], 'par per house (Milestone 3 houses)');
   assert.equal(run5([['dot', 2], ['rampR', 5]]).result === 'win', false, 'the crooked house needs its wedge');
   for (const li of [0, 1, H5, H6]) { // exhaustive check below par for the smaller houses
     const L = LEVEL_LIST[li], base = createState(1, li, { players: 1 }), cands = legalPlacements(base);
@@ -250,6 +250,91 @@ try {
       const h = stateHash(runToEnd(st).state);
       for (let j = 0; j < 10; j++) assert.equal(stateHash(runToEnd(st).state), h, 'random setup deterministic');
     }
+  }
+
+  // --- Milestone 4: the basket lift, houses 7 and 8 ---
+  assert.equal(PART_TYPES[PART_TYPES.length - 1], 'basket', 'basket is the new part type, added last');
+  const H7 = 6, H8 = 7;
+  for (let li = 0; li < 6; li++) assert.ok(!legalPlacements(createState(1, li)).some((p) => p.type === 'basket'), 'no basket in the six older houses');
+  for (let li = 0; li < 6; li++) assert.equal(createState(1, li).lifted, undefined, 'older houses keep their state shape');
+  const run7 = (ps) => runToEnd(mk(H7, ps.map(([t, x]) => ({ type: t, x, y: 1 }))));
+  const run8 = (ps) => runToEnd(mk(H8, ps.map(([t, x]) => ({ type: t, x, y: 1 }))));
+  // placement: on a floor with a floor above, never under a stair head or the jar, never on a bed / jar / goal / stair head
+  const b7 = legalPlacements(createState(1, H7)).filter((p) => p.type === 'basket');
+  assert.ok(b7.length > 0 && b7.every((p) => p.y === 1), 'basket spots are on the ground floor');
+  assert.ok(!b7.some((p) => p.x === 2), 'never under the stair head (x 2)');
+  assert.ok(!b7.some((p) => p.x === 1 || p.x === 5 || p.x === 6 || p.x === 9), 'never on a bed or the jar');
+  const tall = Object.assign({}, LEVEL_LIST[2], { id: 'tallbasket', inventory: { basket: 1 }, noise: undefined });
+  const tb = legalPlacements(createState(1, tall)).filter((p) => p.type === 'basket');
+  assert.ok(tb.length > 0 && tb.every((p) => p.y === 1) && !tb.some((p) => p.x === 0 || p.x === 4), 'test house: never under the jar (0,0) or the stair head (4,0), never on the top floor');
+  // rule: the first item rolling in rises one floor (lift, noise 1) and keeps rolling; once only
+  const up7 = run7([['dot', 6], ['rampL', 7], ['basket', 4]]);
+  assert.equal(up7.result, 'win', 'the basket lifts the cookie into the kids room');
+  const lf = up7.state.events.filter((e) => e.type === 'lift');
+  assert.equal(lf.length, 1); assert.ok(lf[0].who === 'cookie' && lf[0].x === 4 && lf[0].y === 0 && lf[0].noise === 1, 'lift event: cookie, to (4,0), noise 1');
+  assert.ok(up7.state.items[0].x === 3 && up7.state.items[0].y === 0, 'it rolled on upstairs to the kids bed');
+  assert.ok(routeOf(up7.state).endsWith(' lift'), 'route tag names the lift');
+  assert.equal(run7([['dot', 6], ['rampL', 7]]).result === 'win', false, 'without the basket (or a second ramp) the cookie just sits');
+  // interference: a ball reaches the basket first and takes it up; the cookie is left behind
+  const took = run7([['dot', 6], ['rampL', 7], ['basket', 4], ['rampR', 3], ['ball', 3]]);
+  assert.notEqual(took.result, 'win', 'interference: the ball takes the basket');
+  const tl = took.state.events.filter((e) => e.type === 'lift');
+  assert.equal(tl.length, 1, 'the basket lifts only once'); assert.equal(tl[0].who.slice(0, 4), 'ball');
+  const ext = explain(took.state);
+  assert.equal(ext.reason, 'liftTaken'); assert.equal(ext.bubble, 'lift'); assert.deepEqual([ext.x, ext.y], [4, 1]);
+  // a second item rolls straight through the empty cell after the basket went up
+  assert.ok(took.state.items[0].y === 1, 'the cookie stays downstairs');
+  // the dog route in house 7 (no lift)
+  const dog7 = run7([['dot', 6], ['rampL', 7], ['rampL', 4]]);
+  assert.equal(dog7.result, 'win'); assert.equal(routeOf(dog7.state), 'tip:cat door:dog carry:dog');
+  // house 8: the wedge is a trap: on the kitchen door it beats the string
+  const trap8 = run8([['dot', 8], ['rampL', 7], ['string', 6], ['basket', 4], ['wedge', 5]]);
+  assert.notEqual(trap8.result, 'win', 'a wedge on the kitchen door beats the string');
+  assert.equal(explain(trap8.state).reason, 'doorWedged');
+  // house 8: a mouse rolled into the crib calls the grown-up, who opens the kitchen door quietly
+  const par8 = run8([['rampL', 8], ['rampL', 3], ['mouse', 3], ['basket', 5]]);
+  assert.equal(par8.result, 'win'); assert.ok(par8.state.events.some((e) => e.type === 'doorOpen' && e.who === 'parent'), 'the grown-up opened a door on the way');
+  // houses 7 and 8: listed solutions win (100 identical hashes), >= 2 routes, a par solution, empty fails, hints, tour, reaction
+  for (const li of [H7, H8]) {
+    const L = LEVEL_LIST[li];
+    const tags = new Set(); let atPar = false;
+    for (const sol of L.solutions) {
+      const r = runToEnd(mk(li, sol));
+      assert.equal(r.result, 'win', L.id + ' listed solution wins: ' + JSON.stringify(sol)); assert.ok(r.noise <= L.budget);
+      tags.add(routeOf(r.state));
+      if (sol.length === L.par) atPar = true;
+      const h = stateHash(r.state);
+      for (let i = 0; i < 100; i++) assert.equal(stateHash(runToEnd(mk(li, sol)).state), h, L.id + ' deterministic');
+    }
+    assert.ok(tags.size >= 2, L.id + ' distinct routes: ' + [...tags].join(' | '));
+    assert.ok([...tags].some((t) => t.indexOf('lift') >= 0), L.id + ' has a lift route');
+    assert.ok([...tags].some((t) => t.indexOf('carry:dog') >= 0), L.id + ' has a dog route');
+    assert.ok(atPar, L.id + ' has a listed solution with exactly par pieces');
+    assert.notEqual(runToEnd(createState(1, li)).result, 'win', L.id + ' empty house fails');
+    const h0 = hint(createState(1, li));
+    assert.ok(h0 && place(createState(1, li), h0) !== createState(1, li), L.id + ' hint is a legal placement');
+    assert.ok(tourStops(createState(1, li)).some((t) => t.bubble === 'lift'), L.id + ' tour shows the lift habit');
+    const bs = legalPlacements(createState(1, li)).find((p) => p.type === 'basket');
+    assert.deepEqual(reaction(createState(1, li), bs), { bubble: 'lift', who: 'basket', x: bs.x, y: bs.y }, L.id + ' basket ghost shows the lift bubble');
+    let seed = 7 + li; const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+    for (let k = 0; k < 30; k++) {
+      let st = createState(k, li);
+      for (let i = 0; i < 5; i++) { const lp = legalPlacements(st); if (!lp.length) break; st = place(st, lp[Math.floor(rnd() * lp.length)]); }
+      const h = stateHash(runToEnd(st).state);
+      for (let j = 0; j < 10; j++) assert.equal(stateHash(runToEnd(st).state), h, 'random setup deterministic');
+    }
+  }
+  // house 8 is the finale: the highest par; its routes use the lift, a string, a creature door, the dog and both lures
+  assert.deepEqual(list.map((l) => l.par).slice(6), [3, 4], 'par for houses 7 and 8');
+  assert.equal(Math.max(...list.map((l) => l.par)), list[H8].par, 'house 8 has the highest par');
+  const tags8 = LEVEL_LIST[H8].solutions.map((sol) => routeOf(runToEnd(mk(H8, sol)).state)).join(' | ');
+  for (const w of ['lift', 'door:string', 'door:dog', 'door:parent', 'carry:dog', 'mouse']) assert.ok(tags8.indexOf(w) >= 0, 'house 8 routes include ' + w + ': ' + tags8);
+  assert.ok(LEVEL_LIST[H8].solutions.some((sol) => sol.some((p) => p.type === 'dot')), 'house 8 has a red-dot route');
+  // par is the minimum: no smaller winning set (exhaustive below par)
+  for (const li of [H7, H8]) {
+    const L = LEVEL_LIST[li], base = createState(1, li, { players: 1 }), cands = legalPlacements(base);
+    const below = (s, from, k) => { if (k === 0) return runToEnd(s).result === 'win'; for (let i = from; i < cands.length; i++) { const n = place(s, cands[i]); if (n !== s && below(n, i + 1, k - 1)) return true; } return false; };
+    for (let k = 0; k < L.par; k++) assert.ok(!below(base, 0, k), L.id + ' cannot be won with ' + k + ' pieces');
   }
   console.log('smoke test: PASS');
 } catch (e) { console.error('smoke test: FAIL', e.message); process.exit(1); }
