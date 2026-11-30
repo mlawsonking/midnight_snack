@@ -9,6 +9,8 @@ export const CONFIG = {
   playerColors: ['#ff9f43', '#6ad0ff', '#b98cff', '#7be38a'],
   playerShapes: ['star', 'moon', 'heart', 'sun'],
   tickMs: 420, // run animation speed (rules are per tick; this is presentation only)
+  repeatDelayMs: 450, // a held direction repeats after this long (keyboard and gamepad alike)
+  repeatMs: 170, // and then this often
   holdMs: 1000, // hold-to-confirm time for go (and for going back to the house picker)
   rewindMs: 1500,
   hintAfterFails: 1, // show the hint glow after this many failed runs in a house

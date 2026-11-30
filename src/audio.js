@@ -9,13 +9,22 @@ export function unlock() {
   if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return;
-  ac = new AC();
+  build(new AC());
+}
+function build(c) { // the whole chain: sounds -> fx / amb -> (dry + room reverb) -> master (volume) -> out
+  ac = c; nextNote = 0; noteIx = 0; nextCricket = 0; ambOn = false;
   master = ac.createGain(); master.gain.value = gainFor(); master.connect(ac.destination);
   const verb = ac.createConvolver(); verb.buffer = impulse(1.6); const wet = ac.createGain(); wet.gain.value = 0.28;
   verb.connect(wet); wet.connect(master);
   fx = ac.createGain(); fx.connect(master); fx.connect(verb);
   amb = ac.createGain(); amb.gain.value = 0.0; amb.connect(master); amb.connect(verb);
   startWind();
+}
+// Milestone 5 level check: render through the same chain into an OfflineAudioContext (test only).
+// opts.ambience: start the night ambience at full level instead of leaving it silent.
+export function attachContext(c, opts) {
+  build(c);
+  if (opts && opts.ambience) { amb.gain.value = 0.9; for (let i = 0; i < 40; i++) { const tt = i * 0.25; ambienceAt(tt, 1); } }
 }
 let volume = 4; // 0..5 (Milestone 4 settings card); 4 is the Milestone 3 loudness
 const gainFor = () => (muted ? 0 : 0.55 * volume / 4);
@@ -46,7 +55,7 @@ function tone(type, f0, f1, dur, vol, delay = 0, vib = 0, dest) {
   o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + dur);
   if (vib) { const l = ac.createOscillator(), lg = ac.createGain(); l.frequency.value = 6; lg.gain.value = vib; l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + dur + 0.05); }
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.03, dur / 4));
+  g.gain.exponentialRampToValueAtTime(vol * trimK, t + Math.min(0.03, dur / 4));
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g); g.connect(dest || fx);
   o.start(t); o.stop(t + dur + 0.05);
@@ -59,7 +68,7 @@ function hiss(dur, freq, q, vol, delay = 0, type = 'bandpass', sweep = 0, dest) 
   const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
   if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
   const g = ac.createGain();
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol * trimK, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur);
   src.connect(f); f.connect(g); g.connect(dest || fx); src.start(t); src.stop(t + dur + 0.05);
 }
 // a soft bell / music-box note (two partials)
@@ -81,19 +90,28 @@ export function ambience(on, level) {
   if (on !== ambOn || Math.abs(amb.gain.value - target) > 0.01) amb.gain.setTargetAtTime(target, ac.currentTime, 0.6);
   ambOn = on;
   if (!on || muted) return;
-  const now = ac.currentTime;
+  ambienceAt(ac.currentTime, level);
+}
+function ambienceAt(now, level) {
+  const d = now - ac.currentTime; // a delay, for offline rendering ahead of time
   if (now >= nextNote) {
     const f = LULLABY[noteIx % LULLABY.length]; noteIx++;
-    if (f) bell(f, 0.035 * level, 0, amb);
+    if (f) bell(f, 0.035 * level, d, amb);
     nextNote = now + (noteIx % 8 === 0 ? 1.8 : 0.9);
   }
   if (now >= nextCricket) {
-    for (let i = 0; i < 3; i++) tone('sine', 4200, 4100, 0.05, 0.012, i * 0.09, 0, amb);
+    for (let i = 0; i < 3; i++) tone('sine', 4200, 4100, 0.05, 0.012, d + i * 0.09, 0, amb);
     nextCricket = now + 2.5 + ((noteIx * 7) % 5) * 0.6;
   }
 }
 
-export const sfx = {
+// Milestone 5 levels: a trim in dB per sound, from the offline measurement (test/audio-levels.mjs), so
+// that sounds of events with the same noise sit at the same loudness and louder events sound louder:
+// quiet events (noise 0) about -38, noisy (1) about -32, loud (2 and 3) about -26, menu cues about -36
+// (K-weighted, loudest 100 ms, volume 4).
+const TRIM = { step: 6.4, latch: 3.3, soft: 1.1, woof: 0.2, meow: -7.6, plop: -7.7, hush: -9.5, pickup: 0, rattle: 9.4, knock: 8.3, pull: 7.6, lift: 3.8, squeak: 0.2, tumble: -2.2, clink: -8.6, creak: 11.2, cry: 6.2, yowl: 6, thud: -3.5, tick: 9.5, tap: 1, pop: -3.8, snore: 2.8, rewind: -1.8, gasp: 1.7, win: -2.1 };
+let trimK = 1; // applied to every tone/hiss scheduled while a sound plays
+const raw = {
   snore() { hiss(1.1, 260, 3, 0.1, 0, 'bandpass', 180); hiss(0.7, 600, 2, 0.04, 1.2, 'bandpass', 900); },
   creak() { tone('sawtooth', 210, 140, 0.55, 0.06, 0, 18); tone('sawtooth', 300, 190, 0.45, 0.04, 0.15, 25); hiss(0.4, 900, 8, 0.05, 0.05); },
   meow() { tone('triangle', 500, 880, 0.18, 0.16, 0, 10); tone('triangle', 880, 430, 0.36, 0.14, 0.17, 14); },
@@ -116,9 +134,15 @@ export const sfx = {
   step() { tone('sine', 120, 90, 0.06, 0.06); },
   rattle() { for (let i = 0; i < 3; i++) tone('square', 160, 140, 0.05, 0.05, i * 0.07); },
   soft() { tone('sine', 260, 200, 0.1, 0.08); },
+  lift() { tone('sine', 1300, 1700, 0.09, 0.08); tone('sine', 1450, 1900, 0.09, 0.07, 0.16); tone('triangle', 180, 260, 0.5, 0.05, 0.05); }, // the basket's pulley squeaks, the rope hauls
+  knock() { tone('triangle', 640, 420, 0.07, 0.1); hiss(0.05, 1400, 3, 0.05); }, // the cat's paw bats something
+  latch() { tone('sine', 900, 700, 0.04, 0.05); tone('sine', 240, 200, 0.18, 0.04, 0.05); }, // a door opened gently (the grown-up): a click, no creak
+  pickup() { tone('sine', 520, 380, 0.07, 0.11); }, // the dog picks the cookie up (an event; tap is the menu cue)
 };
+export const sfx = {};
+for (const [k, f] of Object.entries(raw)) sfx[k] = () => { trimK = Math.pow(10, (TRIM[k] || 0) / 20); try { f(); } finally { trimK = 1; } };
 
 export const eventSound = {
-  catWake: 'meow', jarTip: 'clink', knock: 'tap', thud: 'thud', stringPull: 'pull', creak: 'creak', tumble: 'tumble',
-  yowl: 'yowl', cry: 'cry', doorOpen: 'creak', plop: 'plop', dogWake: 'woof', pickUp: 'tap', drop: 'plop', hush: 'hush', squeak: 'squeak', stairs: 'step', rattle: 'rattle', wedgeStop: 'soft',
+  catWake: 'meow', jarTip: 'clink', knock: 'knock', thud: 'thud', stringPull: 'pull', creak: 'creak', tumble: 'tumble',
+  yowl: 'yowl', cry: 'cry', doorOpen: 'latch', lift: 'lift', plop: 'plop', dogWake: 'woof', pickUp: 'pickup', drop: 'plop', hush: 'hush', squeak: 'squeak', stairs: 'step', rattle: 'rattle', wedgeStop: 'soft',
 };

@@ -6,6 +6,9 @@
 // house 5: wedge tour bubble, wedge ghost bubble, win with the wedge in par pieces (par star) -> house 6 win ->
 // house 7: lift tour bubble, basket ghost bubble, win with the basket in par -> house 8 win -> the ending (skipped) ->
 // picker with every star -> help replay -> settings (volume, reset needs a hold) -> attract mode (any input leaves).
+// Milestone 5 adds: the picker card-size gate on every page, par pips while building, the ending with the cat
+// visible (the skip button never covers it), picker -> title card -> attract -> back, held-direction repeat,
+// a held button acting once, and focus loss releasing a held button.
 // Then (1920 only) a stuck run with its explanation, hint after one fail, save migrations (array, v2, v3), a gamepad check.
 // Prints a JSON report; exits 1 on any failure.
 import http from 'node:http';
@@ -86,7 +89,7 @@ const enterHouse = async (pg, expectIntro = true) => {
   if (expectIntro) { await waitScreen(pg, 'intro', 5000); await sleep(150); await key(pg, 'Enter'); }
   await waitScreen(pg, 'build', 5000);
 };
-const goTo = async (p, sel) => { for (let i = 0; i < 12 && (await G(p, () => window.__game.pickerSel)) !== sel; i++) await key(p, 'ArrowRight'); };
+const goTo = async (p, sel) => { for (let i = 0; i < 14 && (await G(p, () => window.__game.pickerSel)) !== sel; i++) await key(p, 'ArrowRight'); };
 
 async function mainLoop() {
 const p = await newPage();
@@ -101,8 +104,28 @@ await key(p, 'Enter'); await waitScreen(p, 'picker');
 ok('three players chosen', (await G(p, () => window.__game.players)) === 3);
 ok('picker shows eight houses, starts on house 1', (await G(p, () => window.__game.houses.length)) === 8 && (await G(p, () => window.__game.pickerSel)) === 1);
 const pk = await G(p, () => window.__game.hud.map((q) => q.k));
-ok('picker draws the progress strip, players and settings cards and 8 house cards', pk.includes('progress') && pk.filter((k) => k === 'card').length === 10, { kinds: pk.join() });
+ok('picker draws the progress strip, the players, settings and title cards and a page of 3 house cards', pk.includes('progress') && ['card:players', 'card:settings', 'card:title'].every((k) => pk.includes(k)) && pk.filter((k) => k === 'card:house').length === 3, { kinds: pk.join() });
 await safe(p, 'picker');
+// Milestone 5 picker card-size gate: on every page, house cards >= 212x226 logical (Milestone 3), strip cards >= 120x80,
+// card star slots >= 34x34 (Milestone 3), everything inside the safe rect. Right goes round every card once.
+{
+  const seen = [], sizes = [];
+  for (let i = 0; i < 11; i++) {
+    await sleep(320);
+    const r = await G(p, () => ({ sel: window.__game.pickerSel, page: window.__game.pickerPage, hud: window.__game.hud }));
+    seen.push(r.sel);
+    for (const q of r.hud) if (q.k.startsWith('card') ) sizes.push({ k: q.k, w: +q.w.toFixed(1), h: +q.h.toFixed(1), page: r.page });
+    if (i === 0 || i === 3 || i === 6) await safe(p, 'picker page ' + (r.page + 1));
+    await key(p, 'ArrowRight');
+  }
+  const minOf = (k) => sizes.filter((q) => q.k === k).reduce((m, q) => ({ w: Math.min(m.w, q.w), h: Math.min(m.h, q.h) }), { w: 1e9, h: 1e9 });
+  const hs = minOf('card:house'), st = minOf('cardstar'), strip = ['card:players', 'card:settings', 'card:title'].map(minOf);
+  ok('picker card-size gate: every house card >= 212x226 logical on every page', hs.w >= 212 && hs.h >= 226, { min: hs, pages: [...new Set(sizes.map((q) => q.page))] });
+  ok('picker card-size gate: house star slots >= 34x34 logical (Milestone 3 size)', st.w >= 34 && st.h >= 34, { min: st });
+  ok('picker card-size gate: players, settings and title cards >= 120x80 logical', strip.every((m) => m.w >= 120 && m.h >= 80), { min: strip });
+  ok('picker: right visits players, houses 1..8, settings, title and wraps', seen.join() === '1,2,3,4,5,6,7,8,9,10,0', { seen: seen.join() });
+  await goTo(p, 1);
+}
 
 // house 1 (teaching house): the goal intro, the tour, then the red dot alone wins
 await key(p, 'Enter'); await waitScreen(p, 'intro', 5000);
@@ -162,12 +185,19 @@ const f = await G(p, () => ({ fails: window.__game.fails[2], lf: window.__game.s
 ok('machine stays as built, failure marked', f.fails === 1 && f.lf === 'woke' && f.parts === 3, f);
 await trayTo(p, 'undo'); await key(p, 'Enter');
 ok('take-back removes the ball', (await G(p, () => window.__game.state.parts.map((q) => q.type).join())) === 'dot,rampR');
+await sleep(300);
+ok('par pips while building: two of three filled', (await G(p, () => window.__game.parPips.join())) === 'filled,filled,empty' && (await G(p, () => window.__game.hud.some((q) => q.k === 'parPips'))));
+await safe(p, 'build with par pips');
+await shot(p, 'par-pips.png');
 await place(p, 'string', 4, 1); await place(p, 'rampR', 5, 1);
 await trayTo(p, 'go'); await sleep(400);
+ok('par pips while building: a fourth piece is red, beyond par', (await G(p, () => window.__game.parPips.join())) === 'filled,filled,filled,over');
 await shot(p, 'house3-build.png');
 await holdGo(p);
 await waitScreen(p, 'win'); await sleep(1500);
 ok('house 3 won on the retry', (await G(p, () => window.__game.solved[2])) === true);
+const wp3 = await G(p, () => window.__game.winPar);
+ok('the win screen pips match the build pips (4 used, par 3, no blue star)', wp3 && wp3.used === 4 && wp3.n === 3 && wp3.got === false, wp3);
 await key(p, 'Enter'); await waitScreen(p, 'picker');
 
 // house 4 (big house): left stairs, the dog carries the cookie through the string-opened door
@@ -276,9 +306,23 @@ ok('the ending starts by itself after the last win', (await G(p, () => window.__
 await G(p, () => { window.__game.speed = 1; });
 await key(p, 'Enter'); await sleep(100);
 ok('a press in the first moment does not skip the ending (guard)', (await G(p, () => window.__game.screen)) === 'ending');
-await sleep(5600);
-await safe(p, 'ending');
-await shot(p, 'ending.png');
+{
+  const samples = [];
+  let shotTaken = false;
+  for (let i = 0; i < 40; i++) {
+    const r = await G(p, () => ({ since: window.__game.endingSince, cat: window.__game.actors.find((a) => a.k === 'cat'), btn: window.__game.hud.find((q) => q.k === 'go'), screen: window.__game.screen }));
+    if (r.screen !== 'ending' || r.since > 12300) break;
+    const hit = r.cat && r.btn && !(r.cat.x + r.cat.w <= r.btn.x || r.btn.x + r.btn.w <= r.cat.x || r.cat.y + r.cat.h <= r.btn.y || r.btn.y + r.btn.h <= r.cat.y);
+    const inView = r.cat && r.cat.x >= 0 && r.cat.y >= 0 && r.cat.x + r.cat.w <= 960 && r.cat.y + r.cat.h <= 540;
+    samples.push({ t: Math.round(r.since), btn: !!r.btn, hit: !!hit, inView: !!inView, cat: r.cat && [r.cat.x, r.cat.y, r.cat.w, r.cat.h].map(Math.round) });
+    if (!shotTaken && r.since > 8500) { await safe(p, 'ending'); await shot(p, 'ending.png'); await shot(p, 'ending-cat.png'); shotTaken = true; }
+    await sleep(280);
+  }
+  const shown = samples.filter((q) => q.btn), early = samples.filter((q) => q.btn && q.t < 1150);
+  ok('ending: the skip button never covers the cat while it shows', samples.length > 20 && shown.length > 10 && !samples.some((q) => q.hit), { n: samples.length, shown: shown.length, hits: samples.filter((q) => q.hit).slice(0, 3) });
+  ok('ending: the skip button fades in only after the guard', early.length === 0 && samples.some((q) => !q.btn), { early: early.slice(0, 2) });
+  ok('ending: the cat is in view once the camera pulls back', samples.filter((q) => q.t > 5500).every((q) => q.inView), { late: samples.filter((q) => q.t > 5500 && !q.inView).slice(0, 3) });
+}
 await key(p, 'Enter'); await waitScreen(p, 'picker', 3000);
 ok('the button skips the ending to the picker', (await G(p, () => window.__game.screen)) === 'picker');
 await G(p, (f) => { window.__game.speed = f; }, fast);
@@ -321,8 +365,23 @@ ok('back returns to the picker on the settings card', (await G(p, () => window._
 await sleep(400);
 const prog0 = await G(p, () => window.__game.hud.filter((q) => q.k === 'progress').length);
 ok('picker after reset: progress strip still drawn, no stars', prog0 === 1 && (await G(p, () => window.__game.solved.join())) === 'false,false,false,false,false,false,false,false');
+await key(p, 'ArrowRight'); await sleep(300);
+ok('the title card is after settings', (await G(p, () => window.__game.pickerSel)) === 10 && (await G(p, () => window.__game.hud.some((q) => q.k === 'card:title'))));
+await shot(p, 'picker-title-return.png');
+await key(p, 'Enter'); await waitScreen(p, 'title', 3000);
+ok('picker -> title: the title card returns to the title', (await G(p, () => window.__game.screen)) === 'title');
+await G(p, () => { window.__game.speed = 5; }); // 25 s alone -> 5 s
+await waitScreen(p, 'attract', 15000);
+ok('title -> attract: the demo starts again by itself after a game', (await G(p, () => window.__game.screen)) === 'attract');
+await safe(p, 'attract after a game');
+await key(p, 'ArrowRight'); await sleep(150);
+ok('attract -> back to the title on any input', (await G(p, () => window.__game.screen)) === 'title');
+await G(p, (f) => { window.__game.speed = f; }, fast);
+await key(p, 'Enter'); await waitScreen(p, 'players', 3000); await key(p, 'Enter'); await waitScreen(p, 'picker', 3000);
+await goTo(p, 0); await key(p, 'ArrowLeft'); await sleep(100);
+ok('left from the players card wraps to the title card', (await G(p, () => window.__game.pickerSel)) === 10);
 await key(p, 'ArrowRight'); await key(p, 'Enter'); await waitScreen(p, 'players', 3000);
-ok('players card is after settings (wraps round)', (await G(p, () => window.__game.screen)) === 'players');
+ok('players card (wraps round from the title card)', (await G(p, () => window.__game.screen)) === 'players');
 await p.context().close();
 
 // attract mode: the title left alone plays a demo; any input (left, right or the button) returns to the title
@@ -418,6 +477,29 @@ for (let i = 0; i < goIdx; i++) await padTap('r');
 await g.evaluate(() => { window.__pad.a = true; }); await sleep(1400); await g.evaluate(() => { window.__pad.a = false; });
 ok('gamepad held A on go runs', ['run', 'beat', 'win', 'rewind'].includes(await G(g, () => window.__game.screen)));
 await g.context().close();
+// a held direction repeats at a steady pace (keyboard and gamepad alike); a held button never acts twice
+const r = await newPage(padInit);
+await key(r, 'Enter'); await key(r, 'Enter'); await waitScreen(r, 'picker');
+const s0 = await G(r, () => window.__game.pickerSel);
+await r.keyboard.down('ArrowRight'); await sleep(1000); await r.keyboard.up('ArrowRight'); await sleep(100);
+const s1 = await G(r, () => window.__game.pickerSel);
+const movedK = (s1 - s0 + 11) % 11;
+ok('keyboard: a held right repeats steadily (1 + about 3 in 1 s)', movedK >= 3 && movedK <= 5, { moved: movedK });
+await r.evaluate(() => { window.__pad.r = true; }); await sleep(1000); await r.evaluate(() => { window.__pad.r = false; }); await sleep(100);
+const movedP = ((await G(r, () => window.__game.pickerSel)) - s1 + 11) % 11;
+ok('gamepad: a held right repeats at the same pace', Math.abs(movedP - movedK) <= 1, { keyboard: movedK, pad: movedP });
+await goTo(r, 1); await r.keyboard.down('Enter'); await sleep(2500);
+const scr = await G(r, () => window.__game.screen);
+await r.keyboard.up('Enter'); await sleep(200);
+ok('a held button opens the house once and does not skip its intro', scr === 'intro' && (await G(r, () => window.__game.screen)) === 'intro', { held: scr });
+await key(r, 'Enter'); await waitScreen(r, 'build', 3000); // skip the intro
+const kd = () => r.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
+await kd(); await sleep(100); // a part slot: its ghost appears; the key-up is lost (focus moved away)
+await r.evaluate(() => window.dispatchEvent(new Event('blur'))); await sleep(100);
+const n0 = await G(r, () => window.__game.state.parts.length);
+await kd(); await sleep(100);
+ok('losing focus releases a held button (the next press places the piece)', (await G(r, () => window.__game.state.parts.length)) === n0 + 1);
+await r.context().close();
 
 await browser.close(); server.close();
 out.errorCount = out.errors.length;

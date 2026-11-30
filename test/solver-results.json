@@ -39,7 +39,7 @@
     "stuck": []
    },
    "deterministic": true,
-   "seconds": 0.1,
+   "seconds": 0.2,
    "parMatchesSolver": true
   },
   {
@@ -186,7 +186,7 @@
     ]
    },
    "deterministic": true,
-   "seconds": 0.6,
+   "seconds": 0.7,
    "parMatchesSolver": true
   },
   {
@@ -358,7 +358,7 @@
     ]
    },
    "deterministic": true,
-   "seconds": 32.1,
+   "seconds": 31.3,
    "parMatchesSolver": true
   },
   {
@@ -779,7 +779,7 @@
     ]
    },
    "deterministic": true,
-   "seconds": 1.8,
+   "seconds": 1.9,
    "parMatchesSolver": true
   },
   {
@@ -915,7 +915,7 @@
     ]
    },
    "deterministic": true,
-   "seconds": 1.7,
+   "seconds": 1.8,
    "parMatchesSolver": true
   },
   {
@@ -1268,7 +1268,7 @@
     ]
    },
    "deterministic": true,
-   "seconds": 119.4,
+   "seconds": 118.1,
    "parMatchesSolver": true
   }
  ]

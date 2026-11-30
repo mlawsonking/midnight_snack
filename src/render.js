@@ -20,14 +20,33 @@ export const SAFE = { x0: 48, y0: 27, x1: 912, y1: 513 };
 let hud = [], hudOn = false;
 function mark(k, x, y, w, h) { hud.push({ k, x, y, w, h }); }
 export function hudRects() { return hud.slice(); }
-const BTN = { x: 812, y: 417, w: 96, h: 92 }; // the bottom-right "go / skip / next" button
-function cornerGo(ctx, t, k) {
+// Milestone 5: one small "go / skip / next" button for every screen that has one, in the strip
+// under the house (the camera keeps a fitted house above y 427 on those screens, so it covers nothing).
+const BTN = { x: 836, y: 439, w: 72, h: 70 };
+function cornerGo(ctx, t, k, a) {
+  a = a === undefined ? 1 : a;
+  if (a <= 0) return;
   const p = 1 + 0.05 * Math.sin(t / 260);
-  rr(ctx, BTN.x, BTN.y, BTN.w, BTN.h, 30, C.panel);
-  ctx.save(); ctx.translate(BTN.x + BTN.w / 2, BTN.y + 58); ctx.scale(p, p); drawIcon(ctx, 'go', 0, 20, 1, t, k || 0); ctx.restore();
-  mark(k === undefined ? 'go' : 'go', BTN.x, BTN.y, BTN.w, BTN.h);
+  ctx.globalAlpha = a;
+  rr(ctx, BTN.x, BTN.y, BTN.w, BTN.h, 24, C.panel);
+  ctx.save(); ctx.translate(BTN.x + BTN.w / 2, BTN.y + 46); ctx.scale(p * 0.82, p * 0.82); drawIcon(ctx, 'go', 0, 20, 1, t, k || 0); ctx.restore();
+  ctx.globalAlpha = 1;
+  mark('go', BTN.x, BTN.y, BTN.w, BTN.h);
 }
-
+export const SKIP_BUTTON = BTN;
+// The button never covers a creature: while one is under it (say the camera sweeps the cat past),
+// it hides at once and fades back in 300 ms after the creature has moved on.
+const btnVis = { v: 1, t: 0 };
+function buttonClear(t) {
+  const hit = actors.some((a) => !(a.x + a.w <= BTN.x || BTN.x + BTN.w <= a.x || a.y + a.h <= BTN.y || BTN.y + BTN.h <= a.y));
+  btnVis.v = hit ? 0 : Math.min(1, btnVis.v + Math.max(0, Math.min(100, t - btnVis.t)) / 300); btnVis.t = t;
+  return btnVis.v;
+}
+// Milestone 5: where the creatures were drawn last frame, in logical screen units (for checks
+// such as "the ending's skip button never hides the cat").
+let actors = [];
+const pxk = { x: 2, y: 2 };
+export function actorRects() { return actors.slice(); }
 const cx = (x) => x * CELL + CELL / 2;
 const fb = (y) => (y + 1) * FH - 10;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -616,6 +635,8 @@ function drawCreatures(ctx, s, prev, alpha, t, screen, beat) {
       else if (c.kind === 'baby') drawBaby(ctx, x, f, mode, t);
       else if (c.kind === 'parent') drawParent(ctx, x, f, c.mode, d, t, screen === 'beat' && beat === 'woke');
     });
+    { const tr = ctx.getTransform(), wx = x - 44, wy = m.f - 74; // where it was drawn, logical screen units
+      actors.push({ k: c.kind, x: (tr.a * wx + tr.e) / pxk.x, y: (tr.d * wy + tr.f) / pxk.y, w: tr.a * 88 / pxk.x, h: tr.d * 78 / pxk.y }); }
     if (woke) { ctx.globalAlpha = Math.sin(Math.PI * alpha); circle(ctx, x, f - 76, 13, C.lamp); ctx.fillStyle = C.ink; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', x, f - 69); ctx.globalAlpha = 1; }
     if (c.mode === 'asleep') zzz(ctx, x + (c.kind === 'baby' ? -14 : c.kind === 'dog' ? -14 : 12), f - (c.kind === 'baby' ? 66 : 40), t, c.x + c.y * 3);
   }
@@ -716,14 +737,16 @@ function drawCursor(ctx, s, ui, t) {
 // ---------- camera ----------
 
 const cam = { x: 0, y: 0, z: 1, t: -1, level: '' };
-function viewRect(screen) { return screen === 'build' ? { top: 92, bottom: 427 } : { top: 92, bottom: SAFE.y1 }; }
+// Screens with a strip under the house (the tray, or the go / skip button) keep a fitted house above it.
+const STRIP = { build: 1, intro: 1, tour: 1, win: 1, ending: 1 };
+function viewRect(view) { return STRIP[view.screen] || view.attract ? { top: 92, bottom: 427 } : { top: 92, bottom: SAFE.y1 }; }
 const ZOOM = { win: 1.22, beat: 1.12, tour: 1.3, intro: 1, ending: 1.55 };
 function fitZoom(L, vr) {
   const bw = L.w * CELL + 90, bh = L.h * FH + 130;
   return Math.min((SAFE.x1 - SAFE.x0) / bw, (vr.bottom - vr.top) / bh);
 }
 function updateCamera(view, L, focus) {
-  const vr = viewRect(view.screen);
+  const vr = viewRect(view);
   const fit = fitZoom(L, vr);
   let z = fit, tx = L.w * CELL / 2, ty = (L.h * FH - 100) / 2;
   if (focus && view.screen !== 'build') {
@@ -901,15 +924,29 @@ function miniHouse(ctx, L, x, y, scale, t) {
   ctx.restore();
 }
 
-// Milestone 4: the players card (top left) and the settings card (bottom left), the eight houses
-// in two rows of four (reading order), and a progress strip on top: 8 gold and 8 blue star slots.
-// Each house card: the house picture, cookies for how tricky it is, the solved star (gold, top left)
-// and the par star (blue, top right) with dots under it for the fewest pieces it takes.
-// Selection order (left/right): players, houses 1 to 8, settings, then round again.
-export function pickerCardPos(i, nHouses) {
-  if (i === 0) return { x: 112, y: 192, w: 112, h: 196 };
-  if (i === nHouses + 1) return { x: 112, y: 404, w: 112, h: 196 };
-  return { x: 268 + ((i - 1) % 4) * 180, y: 192 + Math.floor((i - 1) / 4) * 212, w: 168, h: 196 };
+// Milestone 5 picker. A top strip holds the players card, the progress stars (8 gold over 8 blue),
+// the settings card and the title card; below it the houses, three big cards per page (pages of
+// 3, 3 and 2), with page dots and arrows. Each house card: the house picture, cookies for how
+// tricky it is, the solved star (gold, top left) and the par star (blue, top right) with dots
+// under it for the fewest pieces it takes. Selection order (left/right): players, houses 1 to 8,
+// settings, title, then round again; moving past the last house of a page turns the page.
+export const PICKER_PER_PAGE = 3;
+export function pickerIndex(nHouses) { return { players: 0, settings: nHouses + 1, title: nHouses + 2, count: nHouses + 3 }; }
+export function pickerPages(nHouses) { return Math.ceil(nHouses / PICKER_PER_PAGE); }
+export function pickerPageOf(sel, nHouses, page) { return sel >= 1 && sel <= nHouses ? Math.floor((sel - 1) / PICKER_PER_PAGE) : page || 0; }
+// The cards drawn on a page, centre-based, logical units: [{sel, kind, x, y, w, h}]
+export function pickerLayout(nHouses, page) {
+  const ix = pickerIndex(nHouses), cards = [];
+  cards.push({ sel: ix.players, kind: 'players', x: 150, y: 74, w: 196, h: 88 });
+  cards.push({ sel: ix.settings, kind: 'settings', x: 676, y: 74, w: 136, h: 88 });
+  cards.push({ sel: ix.title, kind: 'title', x: 836, y: 74, w: 136, h: 88 });
+  const first = page * PICKER_PER_PAGE, n = Math.min(PICKER_PER_PAGE, nHouses - first);
+  for (let j = 0; j < n; j++) cards.push({ sel: first + j + 1, kind: 'house', i: first + j, x: 480 + (j - (n - 1) / 2) * 262, y: 300, w: 240, h: 296 });
+  return cards;
+}
+export function pickerCardPos(i, nHouses, page) { // compatibility: the card for selection i on its page
+  const pg = pickerPageOf(i, nHouses, page);
+  return pickerLayout(nHouses, pg).find((c) => c.sel === i) || null;
 }
 function drawSettingsIcon(ctx, x, y, s) { // a speaker with loudness bars: "sound and settings"
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
@@ -917,50 +954,78 @@ function drawSettingsIcon(ctx, x, y, s) { // a speaker with loudness bars: "soun
   for (let i = 0; i < 4; i++) rr(ctx, 4 + i * 9, 10 - i * 7, 6, 8 + i * 7, 2, i < 3 ? C.lamp : 'rgba(247,234,208,0.35)');
   ctx.restore();
 }
+function drawTitleIcon(ctx, x, y, s, t) { // a little picture of the title screen: the house on the hill under the cookie
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath(); ctx.ellipse(0, 40, 62, 22, 0, Math.PI, 0); ctx.fillStyle = '#1f3a3a'; ctx.fill();
+  ctx.fillStyle = '#7a3448'; ctx.beginPath(); ctx.moveTo(-30, 8); ctx.lineTo(0, -14); ctx.lineTo(30, 8); ctx.fill();
+  rr(ctx, -24, 7, 48, 22, 2, '#3d3c66');
+  rr(ctx, -17, 12, 8, 9, 2, C.lamp); rr(ctx, 9, 12, 8, 9, 2, C.lamp); rr(ctx, -3, 16, 6, 13, 2, '#c99260');
+  glow(ctx, 0, -30, 22, 'rgba(255,211,107,0.85)', 0.5);
+  drawCookie(ctx, 0, -30, 11, Math.sin(t / 900) * 0.4);
+  for (let i = 0; i < 3; i++) { const a = t / 1200 + i * 2.09; star(ctx, Math.cos(a) * 22, -30 + Math.sin(a) * 9, 3, 'rgba(255,240,180,0.9)'); }
+  ctx.restore();
+}
 function drawPicker(ctx, view, t) {
   drawHills(ctx);
-  const nH = LEVEL_LIST.length;
-  const cards = [{ kind: 'players' }, ...LEVEL_LIST.map((L, i) => ({ kind: 'house', L, i })), { kind: 'settings' }];
-  // progress strip: gold stars (solved) and blue stars (fewest pieces), 8 slots each
+  const nH = LEVEL_LIST.length, nPages = pickerPages(nH);
+  const page = view.pickerPage || 0, ps = view.pageSince === undefined ? 1e9 : view.pageSince, pd = view.pageDir || 0;
+  // progress strip: gold stars (solved) over blue stars (fewest pieces), 8 slots each
   const nGold = (view.solved || []).filter(Boolean).length, nBlue = (view.parSolved || []).filter(Boolean).length;
-  const SW = 26, gw = nH * SW, px0 = 480 - gw - 22;
-  rr(ctx, px0 - 16, 32, gw * 2 + 76, 48, 24, C.panel); mark('progress', px0 - 16, 32, gw * 2 + 76, 48);
+  const SW = 26, gw = nH * SW, px0 = 425 - gw / 2;
+  rr(ctx, px0 - 20, 30, gw + 40, 88, 26, C.panel); mark('progress', px0 - 20, 30, gw + 40, 88);
   for (let g = 0; g < 2; g++) {
-    const col = g ? PAR : '#ffd36b', n = g ? nBlue : nGold, gx = g ? 480 + 22 : px0;
+    const col = g ? PAR : '#ffd36b', n = g ? nBlue : nGold, y = g ? 94 : 54;
     for (let i = 0; i < nH; i++) {
-      const x = gx + SW / 2 + i * SW, y = 56;
-      if (i < n) { star(ctx, x, y, 12, col); } else starSlot(ctx, x, y, 10, g ? 'rgba(143,227,255,0.45)' : 'rgba(255,211,107,0.4)');
+      const x = px0 + SW / 2 + i * SW;
+      if (i < n) star(ctx, x, y, 12, col); else starSlot(ctx, x, y, 10, g ? 'rgba(143,227,255,0.45)' : 'rgba(255,211,107,0.4)');
     }
+    if (n === nH) glow(ctx, 425, y, 120, g ? 'rgba(143,227,255,0.8)' : 'rgba(255,220,120,0.8)', 0.25 + 0.1 * Math.sin(t / 300));
   }
-  if (nGold === nH) glow(ctx, px0 + gw / 2, 56, 120, 'rgba(255,220,120,0.8)', 0.25 + 0.1 * Math.sin(t / 300));
-  if (nBlue === nH) glow(ctx, 502 + gw / 2, 56, 120, 'rgba(143,227,255,0.8)', 0.25 + 0.1 * Math.sin(t / 300));
-  const order = cards.map((c, i) => i).sort((a, b) => (view.pickerSel === a) - (view.pickerSel === b)); // the selected card on top
-  for (const i of order) {
-    const c = cards[i], sel = view.pickerSel === i, { x, y, w, h } = pickerCardPos(i, nH);
+  // page dots and arrows (where the other houses are)
+  for (let i = 0; i < nPages; i++) circle(ctx, 480 + (i - (nPages - 1) / 2) * 30, 484, i === page ? 9 : 6, i === page ? C.lamp : 'rgba(247,234,208,0.4)');
+  mark('dots', 480 - nPages * 15 - 6, 472, nPages * 30 + 12, 24);
+  for (const [x, d, on] of [[68, -1, page > 0], [892, 1, page < nPages - 1]]) {
+    if (!on) continue;
+    const wob = Math.sin(t / 300) * 3 * d;
+    ctx.fillStyle = 'rgba(247,234,208,0.8)'; ctx.beginPath(); ctx.moveTo(x + d * 12 + wob, 300); ctx.lineTo(x - d * 10 + wob, 276); ctx.lineTo(x - d * 10 + wob, 324); ctx.fill();
+    mark('arrow', x - 16, 274, 32, 52);
+  }
+  const cards = pickerLayout(nH, page);
+  cards.sort((a, b) => (view.pickerSel === a.sel) - (view.pickerSel === b.sel)); // the selected card on top
+  const pk = ease(Math.min(1, ps / 240)), slide = (1 - pk) * 28 * pd;
+  for (const c of cards) {
+    const sel = view.pickerSel === c.sel, { w, h } = c;
+    const x = c.x + (c.kind === 'house' ? slide : 0), y = c.y;
     const k = sel ? 1.03 + 0.01 * Math.sin(t / 300) : 1;
-    mark('card', x - w * k / 2, y - h * k / 2, w * k, h * k);
+    mark('card:' + c.kind, x - w * k / 2, y - h * k / 2, w * k, h * k);
+    if (c.kind === 'house') ctx.globalAlpha = 0.25 + 0.75 * pk;
     ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
-    if (sel) glow(ctx, 0, 0, w, 'rgba(255,211,107,0.7)', 0.35);
-    rr(ctx, -w / 2, -h / 2, w, h, 24, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
-    rrs(ctx, -w / 2, -h / 2, w, h, 24, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
+    if (sel) glow(ctx, 0, 0, Math.max(w, h) * 0.8, 'rgba(255,211,107,0.7)', 0.35);
+    rr(ctx, -w / 2, -h / 2, w, h, c.kind === 'house' ? 28 : 22, sel ? 'rgba(40,46,96,0.97)' : 'rgba(12,18,46,0.92)');
+    rrs(ctx, -w / 2, -h / 2, w, h, c.kind === 'house' ? 28 : 22, sel ? C.lamp : 'rgba(247,234,208,0.25)', sel ? 5 : 2);
     if (c.kind === 'players') {
-      for (let p = 0; p < view.players; p++) token(ctx, (p % 2 ? 24 : -24), (p < 2 ? -26 : 26), 22, p);
+      for (let p = 0; p < view.players; p++) token(ctx, (p - (view.players - 1) / 2) * 44, 0, 19, p);
     } else if (c.kind === 'settings') {
-      drawSettingsIcon(ctx, 0, -4, 1.25);
+      drawSettingsIcon(ctx, 0, 0, 1.05);
+    } else if (c.kind === 'title') {
+      drawTitleIcon(ctx, 0, -6, 0.95, t);
     } else {
-      const sc = Math.min((w - 26) / (c.L.w * 14), 1.05);
-      miniHouse(ctx, c.L, 0, 46, sc, t);
-      const nCk = c.i + 1, gap = Math.min(24, (w - 30) / nCk), rk = Math.min(10, gap * 0.48);
-      for (let d = 0; d < nCk; d++) drawCookie(ctx, (d - (nCk - 1) / 2) * gap, 76, rk, 0); // difficulty
-      const sx = -w / 2 + 28, px = w / 2 - 28, sy = -h / 2 + 28;
-      if (view.solved && view.solved[c.i]) { glow(ctx, sx, sy, 44, 'rgba(255,220,120,0.9)', 0.6); star(ctx, sx, sy, 20 + Math.sin(t / 300) * 2, '#ffd36b'); }
-      else starSlot(ctx, sx, sy, 17, 'rgba(255,211,107,0.35)');
-      if (view.parSolved && view.parSolved[c.i]) { glow(ctx, px, sy, 44, 'rgba(143,227,255,0.9)', 0.55); star(ctx, px, sy, 20 + Math.sin(t / 300 + 1) * 2, PAR); }
-      else starSlot(ctx, px, sy, 17, 'rgba(143,227,255,0.45)');
-      const n = c.L.par || 0; // the par: one dot per piece
-      for (let d = 0; d < n; d++) circle(ctx, px + (d - (n - 1) / 2) * 11, sy + 28, 4, 'rgba(143,227,255,0.95)');
+      const L = LEVEL_LIST[c.i];
+      const sc = Math.min((w - 34) / (L.w * 14), 1.45);
+      miniHouse(ctx, L, 0, 62, sc, t);
+      const nCk = c.i + 1, gap = Math.min(26, (w - 34) / nCk), rk = Math.min(11, gap * 0.46);
+      for (let d = 0; d < nCk; d++) drawCookie(ctx, (d - (nCk - 1) / 2) * gap, 108, rk, 0); // difficulty
+      const sx = -w / 2 + 36, px = w / 2 - 36, sy = -h / 2 + 36;
+      mark('cardstar', x + (sx - 21) * k, y + (sy - 21) * k, 42 * k, 42 * k); mark('cardstar', x + (px - 21) * k, y + (sy - 21) * k, 42 * k, 42 * k);
+      if (view.solved && view.solved[c.i]) { glow(ctx, sx, sy, 50, 'rgba(255,220,120,0.9)', 0.6); star(ctx, sx, sy, 23 + Math.sin(t / 300) * 2, '#ffd36b'); }
+      else starSlot(ctx, sx, sy, 20, 'rgba(255,211,107,0.35)');
+      if (view.parSolved && view.parSolved[c.i]) { glow(ctx, px, sy, 50, 'rgba(143,227,255,0.9)', 0.55); star(ctx, px, sy, 23 + Math.sin(t / 300 + 1) * 2, PAR); }
+      else starSlot(ctx, px, sy, 20, 'rgba(143,227,255,0.45)');
+      const n = L.par || 0; // the par: one dot per piece
+      for (let d = 0; d < n; d++) circle(ctx, px + (d - (n - 1) / 2) * 13, sy + 34, 4.5, 'rgba(143,227,255,0.95)');
     }
     ctx.restore();
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -1004,7 +1069,7 @@ function drawSettings(ctx, view, t) {
 }
 
 // The wordless ending after the last house (Milestone 4). Timings in ms of view.since.
-export const ENDING = { share: 4200, lights: 9200, total: 13000 };
+export const ENDING = { share: 4200, lights: 9200, total: 13000, skipAfter: 1200 }; // skipAfter: the button skips (and its icon fades in) from here
 function drawEnding(ctx, s, L, t, since) {
   const gx = cx(L.goal.x), gf = fb(L.goal.y);
   // 1) the kids sit up, break the cookie in two and share it
@@ -1050,6 +1115,36 @@ function drawEndingSky(ctx, t, since) { // after the lights: a big friendly moon
   ctx.globalAlpha = 1;
 }
 
+// Par pips (Milestone 3 on the win screen, Milestone 5 also while building): one per piece up to
+// par or the pieces used, whichever is more. 'filled' (blue, within par), 'empty' (par ring not yet
+// used), 'over' (red, a piece beyond par).
+export function parPips(par, used) {
+  const out = [];
+  for (let i = 0; i < Math.max(par, used); i++) out.push(i < used ? (i < par ? 'filled' : 'over') : 'empty');
+  return out;
+}
+function drawPip(ctx, x, y, q, pulse) {
+  if (q !== 'empty') circle(ctx, x, y, 8, q === 'filled' ? PAR : '#ff7a7a');
+  if (q !== 'over') { ctx.strokeStyle = PAR; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, 9.5 + (pulse || 0), 0, Math.PI * 2); ctx.stroke(); }
+}
+// While building: the blue-star target at the top right (the noise meter is at the top left).
+function drawParPanel(ctx, s, ui, t) {
+  const L = LEVELS[s.levelId], n = L.par || 0;
+  if (!n) return;
+  const used = s.parts.length, placing = ui && ui.mode === 'cell';
+  const pips = parPips(n, used + (placing ? 1 : 0)), over = used > n;
+  const w = 64 + pips.length * 26, x0 = SAFE.x1 - 4 - w;
+  rr(ctx, x0, MY, w, 50, 25, C.panel);
+  mark('parPips', x0, MY, w, 50);
+  if (over) starSlot(ctx, x0 + 30, MY + 25, 17, 'rgba(143,227,255,0.6)');
+  else { glow(ctx, x0 + 30, MY + 25, 30, 'rgba(143,227,255,0.8)', 0.3); star(ctx, x0 + 30, MY + 25, 18, PAR); }
+  pips.forEach((q, i) => { // the piece being placed: its pip blinks
+    const pend = placing && i === used;
+    if (pend) ctx.globalAlpha = 0.45 + 0.4 * Math.sin(t / 150);
+    drawPip(ctx, x0 + 64 + i * 26, MY + 25, q, pend ? 1.5 : 0);
+    ctx.globalAlpha = 1;
+  });
+}
 function drawWinOverlay(ctx, t, since, par) {
   for (let i = 0; i < 26; i++) {
     const fall = ((since / 9 + i * 53) % 600) - 40;
@@ -1072,17 +1167,13 @@ function drawWinOverlay(ctx, t, since, par) {
     ctx.restore();
     mark('parStar', 500, 68, 120, 120);
     if (k2 > 0) {
-      const n = Math.max(par.used, par.n), y = 208;
+      const pips = parPips(par.n, par.used), n = pips.length, y = 208;
       rr(ctx, 560 - n * 13 - 14, y - 17, n * 26 + 28, 34, 17, C.panel);
       mark('pips', 560 - n * 13 - 14, y - 17, n * 26 + 28, 34);
-      for (let i = 0; i < n; i++) {
-        const x = 560 + (i - (n - 1) / 2) * 26;
-        if (i < par.used) circle(ctx, x, y, 8, i < par.n ? PAR : '#ff7a7a');
-        if (i < par.n) { ctx.strokeStyle = PAR; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, 9.5, 0, Math.PI * 2); ctx.stroke(); }
-      }
+      pips.forEach((q, i) => drawPip(ctx, 560 + (i - (n - 1) / 2) * 26, y, q));
     }
   }
-  if (since > 1200) cornerGo(ctx, t);
+  if (since > 1200) cornerGo(ctx, t, 0, buttonClear(t));
 }
 
 // view: {screen, state, prev, alpha, ui, time, beat, w, h, players, playersSel, pickerSel, solved, hint, since}
@@ -1091,7 +1182,7 @@ function drawWinOverlay(ctx, t, since, par) {
 export function render(ctx, view) {
   const { screen, state: s, prev, alpha = 1, ui, time: t = 0, beat } = view;
   const sxk = (view.w || 1920) / LW, syk = (view.h || 1080) / LH;
-  hud = []; hudOn = true;
+  hud = []; hudOn = true; actors = []; pxk.x = sxk; pxk.y = syk;
   if (!ctx.__hudText) { // report HUD text boxes (screen space only) for the TV-safe check
     const fill = ctx.fillText;
     ctx.fillText = function (str, x, y, mw) {
@@ -1108,7 +1199,7 @@ export function render(ctx, view) {
     ctx.__hudText = true;
   }
   ctx.setTransform(sxk, 0, 0, syk, 0, 0);
-  drawSky(ctx, t, screen === 'ending');
+  drawSky(ctx, t, !(screen === 'title' || screen === 'players' || screen === 'settings')); // Milestone 5: the crescent sat behind the picker strip and the HUD at the top right (the ending has its own moon)
   if (screen === 'title') return drawTitle(ctx, t);
   if (screen === 'players') return drawPlayers(ctx, view, t);
   if (screen === 'picker') return drawPicker(ctx, view, t);
@@ -1131,7 +1222,7 @@ export function render(ctx, view) {
   if (screen !== 'ending') drawItems(ctx, s, L, prev, alpha, t, screen);
   if (screen === 'ending') drawEnding(ctx, s, L, t, view.since || 0);
   if (screen === 'run' || screen === 'beat') drawNoise(ctx, s, alpha);
-  if (screen === 'beat' && beat !== 'woke' && ex) { spotlight(ctx, L, [ex.spot, { x: ex.x, y: ex.y }], 0.6); ring(ctx, ex.spot, t); if (ex.bubble) drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, view.since || 0); }
+  if (screen === 'beat' && beat !== 'woke' && ex) { spotlight(ctx, L, [ex.spot, { x: ex.x, y: ex.y }], 0.6); ring(ctx, ex.spot, t); if (bubbleOf(ex)) drawBubble(ctx, bubbleOf(ex), anchorOf(ex, L), t, once(view.since)); }
   if (screen === 'intro') drawIntro(ctx, s, L, t, view.since || 0);
   if (screen === 'tour' && view.stop) { spotlight(ctx, L, [view.stop], 0.45); drawBubble(ctx, view.stop.bubble, anchorOf(view.stop, L), t, view.stopSince || 0, 0.85); }
   if (lit) {
@@ -1143,11 +1234,11 @@ export function render(ctx, view) {
       circle(ctx, x + 44, f - 156, 22, C.red); ctx.fillStyle = '#fff'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', x + 44, f - 144);
     }
   }
-  if (screen === 'beat' && beat === 'woke' && ex && ex.bubble) { ring(ctx, ex.spot, t); drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, view.since || 0, 0.85); }
+  if (screen === 'beat' && beat === 'woke' && ex && bubbleOf(ex)) { ring(ctx, ex.spot, t); drawBubble(ctx, bubbleOf(ex), anchorOf(ex, L), t, once(view.since), 0.85); }
   if (screen === 'build' && !view.attract) {
     drawCursor(ctx, s, ui, t);
     if (view.ghostBubble) drawBubble(ctx, view.ghostBubble.bubble, anchorOf(view.ghostBubble, L), t, view.ghostSince || 0, 0.9);
-    else if (ex && ex.result !== 'win') { if (ex.result !== 'woke') ring(ctx, ex.spot, t); if (ex.bubble) drawBubble(ctx, ex.bubble, anchorOf(ex, L), t, t, 0.85); }
+    else if (ex && ex.result !== 'win') { if (ex.result !== 'woke') ring(ctx, ex.spot, t); if (bubbleOf(ex)) drawBubble(ctx, bubbleOf(ex), anchorOf(ex, L), t, t, 0.85); }
   }
   ctx.restore();
   hudOn = true;
@@ -1162,11 +1253,12 @@ export function render(ctx, view) {
     ctx.textAlign = 'center'; ctx.font = 'bold 44px Georgia, serif';
     ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillText(CONFIG.title, 482, 476);
     ctx.fillStyle = '#ffd36b'; ctx.fillText(CONFIG.title, 480, 472);
-    cornerGo(ctx, t);
+    cornerGo(ctx, t, 0, buttonClear(t));
     return;
   }
-  if (screen === 'build') drawTray(ctx, s, ui, view, t);
-  else if (screen === 'intro' || screen === 'tour' || screen === 'ending') cornerGo(ctx, t);
+  if (screen === 'build') { drawTray(ctx, s, ui, view, t); drawParPanel(ctx, s, ui, t); }
+  else if (screen === 'intro' || screen === 'tour') cornerGo(ctx, t, 0, buttonClear(t));
+  else if (screen === 'ending') cornerGo(ctx, t, 0, Math.min(buttonClear(t), seg(view.since || 0, ENDING.skipAfter, ENDING.skipAfter + 500)));
   else if (screen === 'run') { // whose machine: all the players' tokens
     for (let i = 0; i < s.players; i++) token(ctx, SAFE.x1 - 24 - i * 46, MY + 25, 18, s.players - 1 - i);
     mark('tokens', SAFE.x1 - 42 - (s.players - 1) * 46, MY + 7, (s.players - 1) * 46 + 36, 36);
@@ -1217,16 +1309,29 @@ function face(ctx, x, y, r, awake, grown) {
   if (awake) ell(ctx, x, y + r * 0.5, r * 0.22, r * 0.28, '#7a2a3a');
 }
 const seg = (p, a, b) => clamp((p - a) / (b - a), 0, 1);
+export const BUBBLE_MS = 2600; // one habit-bubble cycle (= CONFIG.tourStopMs)
+const bubbleOf = (ex) => ex.bubble || (ex.reason === 'goingRound' ? 'round' : ''); // goingRound has no habit: show what happened
+const once = (since) => Math.min(since || 0, BUBBLE_MS - 1); // the failure beat plays its bubble once, then holds the last frame
 
 // A wordless thought bubble acting out one habit. (ax, ay) is the anchor above the thing it
 // belongs to; the bubble floats up (or, for the top floor, sideways into the roof space).
 export function drawBubble(ctx, kind, a, t, since, sc) {
   sc = sc || 1;
   const W = 210, H = 128, pop = ease(Math.min(1, (since || 0) / 260));
-  const bx = a.x, by = a.y - (a.up ? 50 : 104);
+  let bx = a.x, by = a.y - (a.up ? 50 : 104);
+  // Milestone 5: keep the whole cloud inside the TV-safe area (a creature at the end of a zoomed-in
+  // house used to push its bubble off the screen); the tail still points at the anchor.
+  const tr = ctx.getTransform(), kx = tr.a / pxk.x, ky = tr.d / pxk.y;
+  const box = (x, y) => ({ x0: (tr.a * x + tr.e) / pxk.x - 118 * sc * kx, x1: (tr.a * x + tr.e) / pxk.x + 118 * sc * kx, y0: (tr.d * y + tr.f) / pxk.y - 90 * sc * ky, y1: (tr.d * y + tr.f) / pxk.y + 78 * sc * ky });
+  let b0 = box(bx, by), dx = 0, dy = 0;
+  if (b0.x0 < SAFE.x0 + 2) dx = SAFE.x0 + 2 - b0.x0; else if (b0.x1 > SAFE.x1 - 2) dx = SAFE.x1 - 2 - b0.x1;
+  if (b0.y0 < SAFE.y0 + 2) dy = SAFE.y0 + 2 - b0.y0;
+  bx += dx / kx; by += dy / ky;
+  b0 = box(bx, by); mark('bubble', b0.x0, b0.y0, b0.x1 - b0.x0, b0.y1 - b0.y0);
   ctx.save(); ctx.translate(bx, by); ctx.scale(sc * pop, sc * pop);
   // tail dots towards the anchor
-  circle(ctx, 0, (a.y - by) * 0.75, 7, C.cream); circle(ctx, 0, (a.y - by) * 0.45 + 4, 11, C.cream);
+  const tx = a.x - bx; // (same units as the original tail: the cloud's own, which scale with it)
+  circle(ctx, tx * 0.75, (a.y - by) * 0.75, 7, C.cream); circle(ctx, tx * 0.45, (a.y - by) * 0.45 + 4, 11, C.cream);
   ctx.shadowColor = 'rgba(0,0,0,0.35)'; ctx.shadowBlur = 14;
   for (const [ox, oy, r] of [[-70, -20, 44], [-30, -42, 46], [30, -42, 46], [72, -18, 44], [50, 26, 44], [-50, 26, 44], [0, 30, 46]]) circle(ctx, ox, oy, r, C.cream);
   ctx.shadowBlur = 0;
@@ -1234,10 +1339,10 @@ export function drawBubble(ctx, kind, a, t, since, sc) {
   ctx.beginPath(); ctx.roundRect(-W / 2 + 6, -H / 2 + 6, W - 12, H - 12, 34); ctx.clip();
   rr(ctx, -W / 2, -H / 2, W, H, 0, '#2c3366');
   rr(ctx, -W / 2, 34, W, 40, 0, '#4a3a5e');
-  const P = 2600;
+  const P = BUBBLE_MS;
   let p = ((since || 0) % P) / P;
   const f = 34; // floor line inside the bubble
-  if (kind === 'catMouse') { if (Math.floor((since || 0) / P) % 2) kind = 'mouseOnly'; else kind = 'cat'; }
+  if (kind === 'catMouse') kind = Math.floor((since || 0) / P) % 2 ? 'cat' : 'mouseOnly'; // the toy mouse first, then the red dot (a tour stop plays both)
   if (kind === 'cat') { // the cat runs to the red dot on the jar; the jar tips; the cookie rolls out
     const tip = ease(seg(p, 0.5, 0.62));
     mini(ctx, -84, f, 1.3, () => miniJar(ctx, 0, 0, tip, 1));
@@ -1325,6 +1430,18 @@ export function drawBubble(ctx, kind, a, t, since, sc) {
     mini(ctx, 0, bf, 0.85, () => drawBasket(ctx, 0, 0, 1));
     drawBall(ctx, bxx, byy - 2, 12, bxx / 7);
     if (p > inb && p < upT) { ctx.fillStyle = C.lamp; ctx.globalAlpha = 0.8; for (let i = 0; i < 2; i++) { const yy = -24 - ((p * 260 + i * 18) % 30); ctx.beginPath(); ctx.moveTo(-34, yy); ctx.lineTo(-27, yy + 9); ctx.lineTo(-41, yy + 9); ctx.fill(); } ctx.globalAlpha = 1; }
+  } else if (kind === 'round') { // two ramps facing each other: the cookie rolls back and forth for ever
+    mini(ctx, -66, f, 0.62, () => drawIcon(ctx, 'rampR', 0, 0, 1, t));
+    mini(ctx, 66, f, 0.62, () => drawIcon(ctx, 'rampL', 0, 0, 1, t));
+    const q = Math.sin(p * Math.PI * 4), x = q * 34;
+    drawCookie(ctx, x, f - 10, 10, q * 3);
+    ctx.strokeStyle = C.lamp; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const sd of [1, -1]) { // two arrows chasing each other round a loop
+      const a0 = sd > 0 ? Math.PI * 1.08 : Math.PI * 0.08, a1 = a0 + Math.PI * 0.84, r = 26, cy = -14;
+      ctx.beginPath(); ctx.arc(0, cy, r, a0, a1); ctx.stroke();
+      const ex = Math.cos(a1) * r, ey = cy + Math.sin(a1) * r, tg = a1 + Math.PI / 2;
+      ctx.fillStyle = C.lamp; ctx.beginPath(); ctx.moveTo(ex + Math.cos(tg) * 9, ey + Math.sin(tg) * 9); ctx.lineTo(ex + Math.cos(tg + 2.4) * 9, ey + Math.sin(tg + 2.4) * 9); ctx.lineTo(ex + Math.cos(tg - 2.4) * 9, ey + Math.sin(tg - 2.4) * 9); ctx.fill();
+    }
   } else if (kind === 'baby') { // a loud bang near the crib makes the baby cry
     const cry = p > 0.42;
     mini(ctx, 40, f + 4, 0.8, () => { drawCrib(ctx, 0, 0); drawBaby(ctx, 0, 0, cry ? 'crying' : 'asleep', t); });

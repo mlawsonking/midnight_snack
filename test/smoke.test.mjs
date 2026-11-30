@@ -1,5 +1,7 @@
 import { createState, step, legalPlacements, place, undo, startRun, runToEnd, stateHash, resetRun, hint, routeOf, levelList, explain, tourStops, reaction, LEVEL_1, LEVEL_LIST, PART_TYPES } from '../src/engine.js';
 import { readFileSync } from 'node:fs';
+import { pickerLayout, pickerPages, pickerPageOf, pickerIndex, parPips, SAFE } from '../src/render.js';
+import { sfx, eventSound } from '../src/audio.js';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 
@@ -335,6 +337,46 @@ try {
     const L = LEVEL_LIST[li], base = createState(1, li, { players: 1 }), cands = legalPlacements(base);
     const below = (s, from, k) => { if (k === 0) return runToEnd(s).result === 'win'; for (let i = from; i < cands.length; i++) { const n = place(s, cands[i]); if (n !== s && below(n, i + 1, k - 1)) return true; } return false; };
     for (let k = 0; k < L.par; k++) assert.ok(!below(base, 0, k), L.id + ' cannot be won with ' + k + ' pieces');
+  }
+  // --- Milestone 5: picker layout (pages of three big house cards; players, settings, title in a top strip) ---
+  {
+    const nH = LEVEL_LIST.length, ix = pickerIndex(nH), pages = pickerPages(nH);
+    assert.equal(pages, 3, 'three picker pages'); assert.deepEqual(ix, { players: 0, settings: nH + 1, title: nH + 2, count: nH + 3 });
+    const seenHouses = new Set();
+    for (let pg = 0; pg < pages; pg++) {
+      const cards = pickerLayout(nH, pg);
+      for (const c of cards) {
+        const k = 1.04; // the selected card grows a little
+        assert.ok(c.x - c.w * k / 2 >= SAFE.x0 && c.x + c.w * k / 2 <= SAFE.x1 && c.y - c.h * k / 2 >= SAFE.y0 && c.y + c.h * k / 2 <= SAFE.y1, 'card inside the safe rect: ' + JSON.stringify(c));
+        if (c.kind === 'house') { assert.ok(c.w >= 212 && c.h >= 226, 'house card at least Milestone 3 size'); seenHouses.add(c.i); assert.equal(pickerPageOf(c.sel, nH, 0), pg, 'house on its page'); }
+        else assert.ok(c.w >= 120 && c.h >= 80, 'strip card at least 120x80');
+      }
+      for (const a of cards) for (const b of cards) if (a !== b) assert.ok(Math.abs(a.x - b.x) * 2 >= a.w + b.w || Math.abs(a.y - b.y) * 2 >= a.h + b.h, 'cards do not overlap');
+    }
+    assert.equal(seenHouses.size, nH, 'every house is on a page');
+    // left/right goes round every card once; a house selection shows its page, other cards keep the page
+    let sel = 0, page = 0; const order = [];
+    for (let i = 0; i < ix.count; i++) { order.push(sel); sel = (sel + 1) % ix.count; page = pickerPageOf(sel, nH, page); if (sel >= 1 && sel <= nH) assert.ok(pickerLayout(nH, page).some((c) => c.sel === sel), 'selected house drawn'); }
+    assert.deepEqual(order, Array.from({ length: ix.count }, (_, i) => i), 'right visits players, houses 1..8, settings, title');
+    assert.equal(pickerPageOf(ix.title, nH, 2), 2, 'the title card keeps the page');
+  }
+  // --- Milestone 5: par pips (the blue-star target while building and on the win screen) ---
+  assert.deepEqual(parPips(3, 0), ['empty', 'empty', 'empty']);
+  assert.deepEqual(parPips(3, 2), ['filled', 'filled', 'empty']);
+  assert.deepEqual(parPips(3, 3), ['filled', 'filled', 'filled']);
+  assert.deepEqual(parPips(2, 4), ['filled', 'filled', 'over', 'over']);
+  // --- Milestone 5: every engine event type that makes noise or marks a habit has a sound ---
+  {
+    const types = new Set();
+    for (let li = 0; li < LEVEL_LIST.length; li++) {
+      for (const sol of LEVEL_LIST[li].solutions) { let st = createState(1, li); for (const p of sol) st = place(st, p); for (const e of runToEnd(st).state.events) types.add(e.type); }
+      let seed = 99 + li; const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+      for (let k = 0; k < 150; k++) { let st = createState(k, li); for (let i = 0; i < 4; i++) { const lp = legalPlacements(st); if (!lp.length) break; st = place(st, lp[Math.floor(rnd() * lp.length)]); } for (const e of runToEnd(st).state.events) types.add(e.type); }
+    }
+    for (const t of ['lift', 'doorOpen', 'rattle', 'wedgeStop', 'creak', 'stringPull']) assert.ok(types.has(t), 'event seen: ' + t);
+    for (const t of types) { assert.ok(eventSound[t], 'event ' + t + ' has a sound'); assert.equal(typeof sfx[eventSound[t]], 'function', 'sound ' + eventSound[t] + ' exists'); }
+    assert.notEqual(eventSound.doorOpen, eventSound.creak, 'the grown-up opens a door quietly, not with the loud creak');
+    for (const k of Object.keys(eventSound)) assert.ok(!['tick', 'tap', 'pop'].includes(eventSound[k]), 'menu cues are not event sounds: ' + k);
   }
   console.log('smoke test: PASS');
 } catch (e) { console.error('smoke test: FAIL', e.message); process.exit(1); }

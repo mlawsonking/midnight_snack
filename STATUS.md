@@ -1,4 +1,67 @@
-# STATUS (Milestone 4: finish and living room)
+# STATUS (Milestone 5: polish)
+
+Spec: MILESTONE-5.md (written first). Scope: DECISIONS.md 40 to 42. The engine is unchanged.
+
+## Done
+- Back to the title: a title card in the picker's top strip (a little picture of the title screen). Order: players, houses 1 to 8, settings, title, round again. The title's attract mode starts again after 25 s alone.
+- Picker redesign: the players, settings and title cards and the progress stars (8 gold over 8 blue) in a top strip; the houses three per page (pages of 3, 3, 2) as 240x296 logical cards (Milestone 3: 212x226) with page dots and arrows; moving onto a house on another page turns the page (short slide). The failed M4 card-size gate now passes.
+- Par pips while building (top right, mirroring the noise meter): a blue star and one ring per par piece; placed pieces fill rings blue, pieces beyond par are red and the star becomes an outline; the pending piece's pip blinks. Same pips as the win screen (`parPips()`).
+- Ending: one small go/skip button (72x70) in the strip under the house for the intro, tour, win, ending and attract; those screens keep a fitted house above the strip; the button steps aside while a creature is under it. In the ending it fades in at 1.2 s, when the button starts to skip (same as the win screen).
+- Consistency pass (shots/gallery/: 9 habit bubbles, 14 failure beats and the build view after each, 4 picker views, all looked at). Fixed: the toy-mouse habit was never shown (the catMouse bubble alternated per cycle but every tour stop and beat showed one cycle, always the red dot); now the mouse comes first and its tour stop lasts two cycles. Failure beats play their bubble once and hold the last frame (they restarted and were cut off). `goingRound` had no bubble (only a ring); it now has one (two ramps, the cookie rolling back and forth, looping arrows). Bubbles at the ends of a zoomed house were cut off by the screen edge; they are kept inside the safe area and are now in the safe-margin check. The crescent moon peeked out behind the picker strip and the par pips; it now shows only on the title, players and settings screens.
+- Sound: the basket lift had no sound (now a pulley squeak); the grown-up's quiet door played the loud creak (now a soft latch); the cat's knock and the dog's pick-up shared the menu tap (now their own sounds). Per-sound level trims from the offline measurement (the loud door creak had been quieter than a quiet plop).
+- Input: a held direction repeats after 450 ms, then every 170 ms, on keyboard and gamepad alike (before: OS key repeat on the keyboard, none on the gamepad). Losing focus releases a held button (a lost key-up left it stuck, so the next press was ignored).
+- Tests:
+  - Solver (`node test/solver.mjs all 2000000`, exit 0, 3 min 38 s): solver-results.json identical to Milestone 4 in every field except `seconds`, for all eight houses (littlehouse 41 / 4 wins / 1 route; cottage 7,953 / 161 / 4; tallhouse 795,004 / 633 / 4; bighouse 2,000,000 capped / 1,948 / 7; crookedhouse 29,225 / 91 / 4; towerhouse 37,577 / 88 / 3; millhouse 22,211 / 257 / 4; moonhouse 2,000,000 capped / 2,596 / 5; par 1,2,3,3,3,3,3,4).
+  - Smoke (`node test/smoke.test.mjs`): PASS. New: picker layout (3 pages, every card inside the safe rect even when grown, house cards >= 212x226, strip cards >= 120x80, no overlaps, right visits every card once, pages follow the selection); `parPips` cases; every engine event type seen in the listed solutions and 1,200 random setups has a sound that exists, `doorOpen` is not the creak, menu cues are not event sounds.
+  - Browser (`node test/browser-check.mjs`, keyboard only, 1920x1080 and 1280x720): 292/292 steps, 0 console errors, 0 page errors. New: the card-size gate on all 3 pages at both sizes (house cards min 240x296, star slots 42x42, strip cards 196x88 / 136x88 / 136x88); par pips (2 of 3 filled; 4 pieces = 3 filled + 1 over, matching `winPar` 4 used / par 3 / no star); the ending sampled ~39 times over 12 s: the skip button never overlaps the cat, never shows before 1.2 s, and the cat is in view after the pull-back; picker -> title card -> title -> attract by itself -> any input -> title; left from the players card wraps to the title card; held right moves 4 cards in 1 s on keyboard and on gamepad; a held button opens a house once without skipping its intro; a blur releases a stuck button. The safe-margin check passes on title, players, picker (pages 1 to 3), intro, tour, build (with par pips), run, beat, rewind, win, ending, settings and attract at both sizes.
+  - Audio (`node test/audio-levels.mjs`): PASS; table below. No peak above -15.1 dBFS at volume 5 (gate -1). Group medians (K-weighted loudest 100 ms, volume 4): quiet -38.0, noisy -32.2, loud -26.4 (gate: +3 dB steps), menu -37.1; every sound within 0.8 dB of its group median (gate 4). Volume 1, 2, 3, 5 peaks are exactly v/4 of volume 4 (0.00% error); volume 0 silent.
+  - Gallery (`node test/gallery.mjs`): 42 screenshots, 0 errors.
+  - Fix rounds: browser check, one round (the ending's cat passed under the skip button at about 4.7 s while the camera pulled back; the button now steps aside while a creature is under it). Audio, one round (before the trims: spreads up to 12.4 dB inside a group, noisy only 2.3 dB above quiet). No gate weakened.
+
+| sound | group | peak@5 dBFS | peak@4 dBFS | RMS@4 dBFS | loud@4 |
+|---|---|---|---|---|---|
+| step | quiet | -21.3 | -23.3 | -47.7 | -38.4 |
+| latch | quiet | -25.9 | -27.9 | -50.8 | -38.2 |
+| soft | quiet | -24.3 | -26.3 | -50.6 | -38.1 |
+| woof | quiet | -26.6 | -28.5 | -50.1 | -38.0 |
+| pickup | quiet | -22.4 | -24.4 | -50.3 | -38.0 |
+| hush | quiet | -31.1 | -33.0 | -51.0 | -37.8 |
+| meow | quiet | -27.1 | -29.1 | -48.8 | -37.5 |
+| plop | quiet | -25.3 | -27.3 | -48.2 | -37.5 |
+| rattle | noisy | -20.2 | -22.2 | -43.6 | -32.8 |
+| pull | noisy | -17.7 | -19.6 | -44.7 | -32.5 |
+| knock | noisy | -15.9 | -17.9 | -44.0 | -32.5 |
+| lift | noisy | -21.5 | -23.4 | -43.8 | -32.2 |
+| squeak | noisy | -21.5 | -23.4 | -46.7 | -32.0 |
+| tumble | noisy | -19.7 | -21.6 | -39.3 | -31.9 |
+| clink | noisy | -27.4 | -29.3 | -45.2 | -31.7 |
+| creak | loud | -16.8 | -18.8 | -38.5 | -26.7 |
+| yowl | loud | -17.8 | -19.7 | -40.5 | -26.4 |
+| cry | loud | -15.6 | -17.5 | -36.5 | -26.4 |
+| thud | loud | -15.1 | -17.0 | -36.1 | -25.8 |
+| tick | menu | -18.5 | -20.4 | -49.8 | -37.7 |
+| tap | menu | -21.4 | -23.4 | -49.4 | -37.1 |
+| pop | menu | -22.1 | -24.0 | -47.0 | -34.8 |
+| snore | other | -38.0 | -40.0 | -57.2 | -48.0 |
+| rewind | other | -28.0 | -29.9 | -45.7 | -32.9 |
+| gasp | other | -17.9 | -19.9 | -41.0 | -28.1 |
+| win | other | -17.2 | -19.1 | -34.6 | -25.8 |
+| ambience (10 s) | bed | -28.4 | | | |
+
+- Screenshots retaken and looked at (shots/): title, attract, intro, bubble, house1-teach, explain-stuck, fail-beat, hint, house3-build, house4-run, house5-build, house6-run, house7-build, house8-run, lift-bubble, wedge-bubble, win, par-win, picker, picker8, picker-720, settings, ending, and new picker-title-return, par-pips, ending-cat; plus shots/gallery/ (42).
+
+## Skipped
+- No Roku port, new creatures, parts, houses, names or customisation (out of scope). No engine change.
+- `jarNotTipped` has no screenshot: it needs a house without a cat and every house has one, so it cannot happen.
+- The strip cards (players 196x88, settings and title 136x88) are shorter than the Milestone 3 players card (120x190); the gate as M4 failed it (house cards and star slots) is met, and the strip cards are gated at 120x80.
+- Git and publishing.
+
+## Unverified
+- Sofa readability of the paged picker, the title card's meaning, and whether turning a page by moving past the last card is understood.
+- Real speakers: levels are measured on rendered audio (K-weighted), nobody listened. Overlapping sounds in a run were not measured (single sounds peak at -15 dBFS or lower).
+- Real TV overscan, a real gamepad's held d-pad, and real focus loss on the living-room PC.
+
+# Milestone 4 status (unchanged history)
 
 Spec: MILESTONE-4.md (written first). Scope: DECISIONS.md 31 to 33.
 
