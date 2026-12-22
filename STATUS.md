@@ -2,6 +2,11 @@
 
 Spec: MILESTONE-5.md (written first). Scope: DECISIONS.md 40 to 42. The engine is unchanged.
 
+## QA pass 1 (branch qa/hostile-pass-1)
+Checked in plain node only (`node test/smoke.test.mjs`, which now also plays the real page against `test/dom-stub.mjs`); the Playwright checks and a real browser have not been run on this branch.
+- Fixed: a frozen game on a damaged save, on a refused gamepad request and on browsers without `roundRect` (older TV sets); a stale failure explanation after swapping a piece; the fullscreen slot where fullscreen is not allowed (the hub); wind noise and skipped timed screens in a hidden tab; queued sounds on a gamepad-only start.
+- Known, not fixed: a cookie rolling between two ramps for ever runs to the tick limit, 100 s (34 s with the button held), and a run cannot be stopped early.
+
 ## Done
 - Back to the title: a title card in the picker's top strip (a little picture of the title screen). Order: players, houses 1 to 8, settings, title, round again. The title's attract mode starts again after 25 s alone.
 - Picker redesign: the players, settings and title cards and the progress stars (8 gold over 8 blue) in a top strip; the houses three per page (pages of 3, 3, 2) as 240x296 logical cards (Milestone 3: 212x226) with page dots and arrows; moving onto a house on another page turns the page (short slide). The failed M4 card-size gate now passes.
