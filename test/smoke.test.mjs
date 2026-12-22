@@ -4,6 +4,8 @@ import { pickerLayout, pickerPages, pickerPageOf, pickerIndex, parPips, SAFE } f
 import { sfx, eventSound } from '../src/audio.js';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { dirname, join } from 'node:path';
+import { boot } from './dom-stub.mjs';
 
 const run = (seed, n) => { let s = createState(seed); for (let i = 0; i < n; i++) s = step(s); return JSON.stringify(s); };
 try {
@@ -377,6 +379,32 @@ try {
     for (const t of types) { assert.ok(eventSound[t], 'event ' + t + ' has a sound'); assert.equal(typeof sfx[eventSound[t]], 'function', 'sound ' + eventSound[t] + ' exists'); }
     assert.notEqual(eventSound.doorOpen, eventSound.creak, 'the grown-up opens a door quietly, not with the loud creak');
     for (const k of Object.keys(eventSound)) assert.ok(!['tick', 'tap', 'pop'].includes(eventSound[k]), 'menu cues are not event sounds: ' + k);
+  }
+  // --- the page itself (index.html), run against a stand-in browser: see dom-stub.mjs ---
+  {
+    const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+    // the first house, played with the keyboard, on an older browser without roundRect and with storage blocked
+    let b = await boot(root, { roundRect: false, storage: 'blocked' });
+    b.enter(0); b.put('dot', 0, 1); b.go(); assert.notEqual(b.until('win'), null, 'house 1 is won'); assert.equal(b.game.solved[0], true);
+    // damaged saves never stop the game
+    for (const junk of ['{"intro":5,"habits":true}', '{"intro":"a","habits":"b"}', '[]', '{not json', 'null']) {
+      b = await boot(root, { storage: new Map([['midnight-snack-seen', junk], ['midnight-snack-solved', junk]]) }); b.enter(0); b.frames(5); assert.equal(b.game.screen, 'build', 'damaged save: ' + junk);
+    }
+    // a page that may not ask for gamepads still runs
+    b = await boot(root, { padsThrow: true }); b.frames(5); b.tap('Enter'); assert.equal(b.game.screen, 'players');
+    // the fullscreen slot shows only where fullscreen is allowed
+    b = await boot(root, { fullscreen: false }); b.enter(0); assert.ok(!b.game.ui.trayList.includes('full')); b.toSlot('go');
+    b = await boot(root); b.enter(0); assert.ok(b.game.ui.trayList.includes('full'));
+    // take one piece back and put another down: the last run's explanation is gone (it was about the other machine)
+    b.put('rampR', 2, 1); b.go(); assert.notEqual(b.until('build'), null); assert.equal(b.game.explain.reason, 'catAsleep');
+    b.toSlot('undo'); b.tap('Enter'); b.put('dot', 0, 1); assert.equal(b.game.explain, null, 'no stale explanation');
+    // a hidden tab: the sound stops, and a timed screen goes on from where it was
+    b = await boot(root, { audio: 'running' }); b.enter(0); b.toSlot('help'); b.tap('Enter'); b.frames(10, 50); assert.equal(b.game.screen, 'intro');
+    b.hide(true); assert.equal(b.sound.state, 'suspended'); b.wait(60000); b.hide(false); b.frames(5); assert.equal(b.sound.state, 'running'); assert.equal(b.game.screen, 'intro', 'the intro was not skipped');
+    // sound not allowed yet (only a gamepad so far): later cues are dropped, not piled up
+    b = await boot(root, { audio: 'suspended' }); const pick = (i) => { b.pads([b.pad([i])]); b.frames(4); b.pads([b.pad()]); b.frames(4); };
+    b.frames(3); pick(0); b.frames(120); const q = b.sound.queued; for (let i = 0; i < 40; i++) pick(15); assert.equal(b.sound.queued, q);
+    b.sound.allowed = true; b.tap('m'); b.tap('m'); await 0; pick(15); assert.ok(b.sound.queued > q, 'and it plays once allowed');
   }
   console.log('smoke test: PASS');
 } catch (e) { console.error('smoke test: FAIL', e.message); process.exit(1); }
