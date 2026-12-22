@@ -398,6 +398,10 @@ try {
     // take one piece back and put another down: the last run's explanation is gone (it was about the other machine)
     b.put('rampR', 2, 1); b.go(); assert.notEqual(b.until('build'), null); assert.equal(b.game.explain.reason, 'catAsleep');
     b.toSlot('undo'); b.tap('Enter'); b.put('dot', 0, 1); assert.equal(b.game.explain, null, 'no stale explanation');
+    // a slow machine: every frame's time stamp is 400 ms older than the clock; the rewind after a failed run must still finish
+    b = await boot(root); b.enter(0); b.put('rampR', 2, 1); b.go();
+    { const real = performance.now; Object.defineProperty(globalThis, 'performance', { configurable: true, writable: true, value: { now: () => real() + 400 } }); }
+    assert.notEqual(b.until('rewind'), null); assert.notEqual(b.until('build'), null, 'a late frame never freezes the rewind'); assert.ok(b.game.state);
     // a hidden tab: the sound stops, and a timed screen goes on from where it was
     b = await boot(root, { audio: 'running' }); b.enter(0); b.toSlot('help'); b.tap('Enter'); b.frames(10, 50); assert.equal(b.game.screen, 'intro');
     b.hide(true); assert.equal(b.sound.state, 'suspended'); b.wait(60000); b.hide(false); b.frames(5); assert.equal(b.sound.state, 'running'); assert.equal(b.game.screen, 'intro', 'the intro was not skipped');

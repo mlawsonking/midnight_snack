@@ -251,8 +251,10 @@ function advance(quiet) {
 }
 
 let last = performance.now();
-function frame(now) {
-  const dt = Math.min(100, now - last); last = now;
+// The clock is read here, not taken from the frame's own time stamp: on a slow machine that stamp can be older
+// than the moment a screen began, and time running backwards put the rewind before the start of its history.
+function frame() {
+  const now = performance.now(), dt = Math.min(100, now - last); last = now;
   pollPad(); repeatHeld(now);
   let alpha = 1;
   if (screen === 'build') {
