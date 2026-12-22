@@ -53,6 +53,11 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => t * t * (3 - 2 * t);
 
+// Browsers from before 2022-23 (many TV sets) have no roundRect: draw the same corners with arcs.
+function roundRectFallback(x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+}
 function circle(ctx, x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, r), 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
 function ell(ctx, x, y, rx, ry, fill, rot) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot || 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); }
 function rr(ctx, x, y, w, h, r, fill) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); }
@@ -1183,6 +1188,7 @@ export function render(ctx, view) {
   const { screen, state: s, prev, alpha = 1, ui, time: t = 0, beat } = view;
   const sxk = (view.w || 1920) / LW, syk = (view.h || 1080) / LH;
   hud = []; hudOn = true; actors = []; pxk.x = sxk; pxk.y = syk;
+  if (!ctx.roundRect) ctx.roundRect = roundRectFallback;
   if (!ctx.__hudText) { // report HUD text boxes (screen space only) for the TV-safe check
     const fill = ctx.fillText;
     ctx.fillText = function (str, x, y, mw) {

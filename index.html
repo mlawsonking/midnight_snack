@@ -45,7 +45,7 @@ try { // v4 {v, solved, par, volume}; v3 {v, solved, par}; v2 {v, solved}; Miles
 } catch (e) { /* storage blocked or unreadable: session only */ }
 setVolume(volume);
 let seen = { intro: {}, habits: {} };
-try { const sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); if (sv && sv.intro && sv.habits) seen = sv; } catch (e) { /* session only */ }
+try { const sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); const isObj = (o) => !!o && typeof o === 'object'; if (isObj(sv) && isObj(sv.intro) && isObj(sv.habits)) seen = sv; } catch (e) { /* session only */ }
 let tour = [], tourIdx = 0, tourT = 0, lastExplain = null, ghost = null, ghostT = 0;
 // Milestone 4: settings card, attract mode, ending
 const PICK = pickerIndex(HOUSES.length); // picker: 0 players, 1..8 houses, 9 settings, 10 title (Milestone 5)
@@ -214,7 +214,8 @@ addEventListener('keyup', (e) => {
 
 const pad = { a: false, l: false, r: false };
 function pollPad() {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  let pads = [];
+  try { pads = (navigator.getGamepads && navigator.getGamepads()) || []; } catch (e) { /* this page may not use gamepads (a frame without the permission) */ }
   let a = false, l = false, r = false;
   for (const p of pads) {
     if (!p) continue;
