@@ -6,11 +6,18 @@ let ac = null, master = null, fx = null, amb = null, muted = false, ambOn = fals
 let nextNote = 0, noteIx = 0, nextCricket = 0;
 
 export function unlock() {
-  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  if (ac) { if (ac.state === 'suspended') quiet(ac.resume()); return; }
   const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
   if (!AC) return;
-  build(new AC());
+  build(new AC()); born = performance.now();
 }
+const quiet = (p) => { if (p && p.catch) p.catch(() => {}); }; // not allowed yet: the next press tries again
+// The tab was hidden or shown again: stop or go on with everything, the wind loop included.
+export function sleep(on) { if (ac && !offline) quiet(on ? ac.suspend() : ac.resume()); }
+// A press on a gamepad does not let a page play sound; until a key or click does, the context stands still
+// and anything scheduled piles up and would sound all at once. Only the first press's sounds may wait.
+let born = 0, offline = false;
+const asleep = () => !offline && ac.state !== 'running' && performance.now() - born > 1000;
 function build(c) { // the whole chain: sounds -> fx / amb -> (dry + room reverb) -> master (volume) -> out
   ac = c; nextNote = 0; noteIx = 0; nextCricket = 0; ambOn = false;
   master = ac.createGain(); master.gain.value = gainFor(); master.connect(ac.destination);
@@ -23,7 +30,7 @@ function build(c) { // the whole chain: sounds -> fx / amb -> (dry + room reverb
 // Milestone 5 level check: render through the same chain into an OfflineAudioContext (test only).
 // opts.ambience: start the night ambience at full level instead of leaving it silent.
 export function attachContext(c, opts) {
-  build(c);
+  offline = true; build(c);
   if (opts && opts.ambience) { amb.gain.value = 0.9; for (let i = 0; i < 40; i++) { const tt = i * 0.25; ambienceAt(tt, 1); } }
 }
 let volume = 4; // 0..5 (Milestone 4 settings card); 4 is the Milestone 3 loudness
@@ -47,7 +54,7 @@ function noiseBuf(sec) {
 
 // one shaped oscillator note, optional vibrato
 function tone(type, f0, f1, dur, vol, delay = 0, vib = 0, dest) {
-  if (!ac || muted) return;
+  if (!ac || muted || asleep()) return;
   const t = ac.currentTime + delay;
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = type;
@@ -62,7 +69,7 @@ function tone(type, f0, f1, dur, vol, delay = 0, vib = 0, dest) {
 }
 // filtered noise burst
 function hiss(dur, freq, q, vol, delay = 0, type = 'bandpass', sweep = 0, dest) {
-  if (!ac || muted) return;
+  if (!ac || muted || asleep()) return;
   const t = ac.currentTime + delay;
   const src = ac.createBufferSource(); src.buffer = noiseBuf(dur + 0.05);
   const f = ac.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;

@@ -11,7 +11,7 @@ canvas{display:block;width:100vw;height:56.25vw;max-height:100vh;max-width:177.7
 import { createState, legalPlacements, place, undo, lastPlacer, startRun, step, resetRun, hint, levelList, explain, tourStops, reaction, LEVEL_LIST } from './src/engine.js';
 import { render, trayFor, cameraOf, hudRects, actorRects, SAFE, ENDING, SETTINGS_SLOTS, SKIP_BUTTON, pickerIndex, pickerPageOf, parPips } from './src/render.js';
 import { CONFIG } from './src/config.js';
-import { unlock, sfx, eventSound, setMuted, isMuted, ambience, setVolume, getVolume } from './src/audio.js';
+import { unlock, sfx, eventSound, setMuted, isMuted, ambience, setVolume, getVolume, sleep } from './src/audio.js';
 
 const cv = document.getElementById('c'), ctx = cv.getContext('2d');
 // The canvas backing store follows its on-screen size (crisp at 1280x720 and 1920x1080 alike).
@@ -57,7 +57,9 @@ function pickTo(sel) { // select a picker card; a house on another page turns th
   pickerSel = sel;
 }
 let settingsSel = 0, resetT = -1e9, volumeT = -1e9, lastInputT = performance.now(), attract = null, attractNext = 1;
-const ui = { mode: 'tray', tray: 0, trayList: trayFor(state), cells: [], cellIdx: 0, sel: null, hold: 0, holdKind: '', muted: false, full: false };
+// No fullscreen slot where the browser will not allow it (a frame without the permission): it would do nothing.
+const traySlots = () => trayFor(state).filter((k) => k !== 'full' || document.fullscreenEnabled);
+const ui = { mode: 'tray', tray: 0, trayList: traySlots(), cells: [], cellIdx: 0, sel: null, hold: 0, holdKind: '', muted: false, full: false };
 
 function saveSolved() { const o = { v: 4, solved: {}, par: {}, volume }; HOUSES.forEach((h, i) => { if (solved[i]) o.solved[h.id] = true; if (parSolved[i]) o.par[h.id] = true; }); try { localStorage.setItem(CONFIG.storageKey, JSON.stringify(o)); } catch (e) { /* session only */ } }
 function saveSeen() { try { localStorage.setItem(CONFIG.seenKey, JSON.stringify(seen)); } catch (e) { /* session only */ } }
@@ -84,7 +86,7 @@ function startHouse(i) {
   house = i;
   state = createState(SEED, i, { players });
   prev = null; history = []; beat = null;
-  ui.mode = 'tray'; ui.tray = 0; ui.trayList = trayFor(state); ui.hold = 0; ui.holdKind = ''; lastExplain = null; ghost = null;
+  ui.mode = 'tray'; ui.tray = 0; ui.trayList = traySlots(); ui.hold = 0; ui.holdKind = ''; lastExplain = null; ghost = null;
   snap = true;
   if (!seen.intro[HOUSES[i].id]) startTeach(false); else setScreen('build');
 }
@@ -146,7 +148,8 @@ function press() {
   if (screen !== 'build') return;
   if (ui.mode === 'cell') {
     const c = ui.cells[ui.cellIdx];
-    if (c) { state = place(state, c); play('pop'); } else play('tap');
+    if (c) { state = place(state, c); lastExplain = null; play('pop'); } // the machine changed: the old explanation no longer fits
+    else play('tap');
     ui.mode = 'tray'; ghost = null;
     return;
   }
@@ -186,7 +189,16 @@ function repeatHeld(now) {
 }
 function releaseAll() { held.dir = ''; if (buttonDown) input('button', false); }
 addEventListener('blur', releaseAll);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+// A hidden tab stops the picture, so the sound (the night wind) and the timed screens stop with it: the
+// ending, the tour and a failure's explanation go on from where they were.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { releaseAll(); hiddenAt = performance.now(); sleep(true); return; }
+  sleep(false);
+  if (!hiddenAt) return;
+  const away = performance.now() - hiddenAt; hiddenAt = 0;
+  screenT += away; tourT += away; ghostT += away; pageT += away; lastInputT += away; if (attract) attract.t += away;
+});
 
 function input(name, down = true) {
   lastInputT = performance.now();
