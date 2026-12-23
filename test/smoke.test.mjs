@@ -390,6 +390,24 @@ try {
     for (const junk of ['{"intro":5,"habits":true}', '{"intro":"a","habits":"b"}', '[]', '{not json', 'null']) {
       b = await boot(root, { storage: new Map([['midnight-snack-seen', junk], ['midnight-snack-solved', junk]]) }); b.enter(0); b.frames(5); assert.equal(b.game.screen, 'build', 'damaged save: ' + junk);
     }
+    // a seen save with arrays in it: the intro is remembered after a reload (an array was kept, then saved back empty,
+    // so the intro played again on every visit)
+    { const store = new Map([['midnight-snack-seen', '{"intro":[],"habits":[]}']]);
+      b = await boot(root, { storage: store }); b.enter(0);
+      assert.equal(JSON.parse(store.get('midnight-snack-seen')).intro.littlehouse, true, 'damaged seen save: the intro is saved as seen');
+      b = await boot(root, { storage: store }); b.frames(2); b.tap('Enter'); b.tap('Enter'); b.tap('Enter');
+      assert.equal(b.game.screen, 'build', 'damaged seen save: no intro after a reload'); }
+    // two tabs of the game: a win saved by the other tab survives this tab's next save
+    { const store = new Map();
+      b = await boot(root, { storage: store }); b.frames(2);
+      store.set('midnight-snack-solved', '{"v":4,"solved":{"cottage":true},"par":{"cottage":true},"volume":4}');
+      store.set('midnight-snack-seen', '{"intro":{"cottage":true},"habits":{"door":true}}');
+      b.win.fire('storage', { key: 'midnight-snack-solved' }); b.win.fire('storage', { key: 'midnight-snack-seen' });
+      assert.equal(b.game.solved[1], true, 'the other tab\'s star shows here');
+      b.enter(0); b.put('dot', 0, 1); b.go(); assert.notEqual(b.until('win'), null);
+      const sv = JSON.parse(store.get('midnight-snack-solved')), se = JSON.parse(store.get('midnight-snack-seen'));
+      assert.ok(sv.solved.cottage && sv.par.cottage && sv.solved.littlehouse, 'two tabs: both wins kept');
+      assert.ok(se.intro.cottage && se.habits.door && se.intro.littlehouse, 'two tabs: both tabs\' seen intros kept'); }
     // a page that may not ask for gamepads still runs
     b = await boot(root, { padsThrow: true }); b.frames(5); b.tap('Enter'); assert.equal(b.game.screen, 'players');
     // the fullscreen slot shows only where fullscreen is allowed

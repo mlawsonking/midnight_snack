@@ -33,19 +33,32 @@ let parSolved = HOUSES.map(() => false); // the second star: solved in par piece
 let winPar = null; // {n, used, got} for the win screen
 let volume = CONFIG.volume; // 0..5 (settings card)
 const OLD_ORDER = ['cottage', 'tallhouse', 'bighouse']; // Milestone 2 saved a 3-entry array in this order
-try { // v4 {v, solved, par, volume}; v3 {v, solved, par}; v2 {v, solved}; Milestone 2: a 3-entry array
-  const saved = JSON.parse(localStorage.getItem(CONFIG.storageKey) || 'null');
-  const byId = {};
-  if (Array.isArray(saved)) saved.forEach((v, i) => { if (v && OLD_ORDER[i]) byId[OLD_ORDER[i]] = true; });
-  else if (saved && saved.solved && typeof saved.solved === 'object') Object.assign(byId, saved.solved);
-  solved = HOUSES.map((h) => byId[h.id] === true);
-  const parById = saved && !Array.isArray(saved) && saved.par && typeof saved.par === 'object' ? saved.par : {}; // v2 saves have no par: no second stars yet
-  parSolved = HOUSES.map((h) => parById[h.id] === true && byId[h.id] === true);
-  if (saved && typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 5) volume = Math.round(saved.volume);
-} catch (e) { /* storage blocked or unreadable: session only */ }
-setVolume(volume);
+function loadSolved() { // v4 {v, solved, par, volume}; v3 {v, solved, par}; v2 {v, solved}; Milestone 2: a 3-entry array
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG.storageKey) || 'null');
+    const byId = {};
+    if (Array.isArray(saved)) saved.forEach((v, i) => { if (v && OLD_ORDER[i]) byId[OLD_ORDER[i]] = true; });
+    else if (saved && saved.solved && typeof saved.solved === 'object') Object.assign(byId, saved.solved);
+    solved = HOUSES.map((h) => byId[h.id] === true);
+    const parById = saved && !Array.isArray(saved) && saved.par && typeof saved.par === 'object' ? saved.par : {}; // v2 saves have no par: no second stars yet
+    parSolved = HOUSES.map((h) => parById[h.id] === true && byId[h.id] === true);
+    if (saved && typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 5) volume = Math.round(saved.volume);
+  } catch (e) { /* storage blocked or unreadable: session only */ }
+  setVolume(volume);
+}
 let seen = { intro: {}, habits: {} };
-try { const sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); const isObj = (o) => !!o && typeof o === 'object'; if (isObj(sv) && isObj(sv.intro) && isObj(sv.habits)) seen = sv; } catch (e) { /* session only */ }
+function loadSeen() { // an array is no place for house ids: it would be saved back empty, and every intro would play again on every visit
+  const isMap = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  let sv = null;
+  try { sv = JSON.parse(localStorage.getItem(CONFIG.seenKey) || 'null'); } catch (e) { /* session only */ }
+  seen = isMap(sv) && isMap(sv.intro) && isMap(sv.habits) ? sv : { intro: {}, habits: {} };
+}
+loadSolved(); loadSeen();
+// Another tab of the game saved: take its progress, or this tab's next save (a win, the volume) would wipe it.
+addEventListener('storage', (e) => {
+  if (e.key === null || e.key === CONFIG.storageKey) loadSolved();
+  if (e.key === null || e.key === CONFIG.seenKey) loadSeen();
+});
 let tour = [], tourIdx = 0, tourT = 0, lastExplain = null, ghost = null, ghostT = 0;
 // Milestone 4: settings card, attract mode, ending
 const PICK = pickerIndex(HOUSES.length); // picker: 0 players, 1..8 houses, 9 settings, 10 title (Milestone 5)
